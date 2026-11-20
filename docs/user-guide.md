@@ -121,6 +121,13 @@ phone fields get no commands. Audio history keeps the words as spoken. See the
 [voice command spec](specs/voice-commands-field-formatting.md) for the full
 phrase table.
 
+Under **Your own phrases** you can add extra trigger words for each command,
+separated by commas. Use words your model recognizes reliably, for example
+"koma" for a comma, or "next line" for a line break. They work next to the
+built-in phrases in every language. A phrase always acts as a command, so pick
+words you would not otherwise dictate; say "literal" before one to type it
+instead. To fix misheard ordinary words, use **Personal vocabulary**.
+
 ## Theme
 
 **Settings > Theme > Custom colors** lets you pick one of 16 accent colors and a

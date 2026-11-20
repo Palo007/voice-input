@@ -3,7 +3,12 @@ package org.futo.voiceinput.commands
 import org.futo.voiceinput.DictationEditing
 import java.util.Locale
 
-data class VoiceCommandOptions(val enabled: Boolean = false, val destructive: Boolean = false)
+data class VoiceCommandOptions(
+    val enabled: Boolean = false,
+    val destructive: Boolean = false,
+    /** The user's own phrases from [CustomVoiceCommandPhrases], added to every language. */
+    val customPhrases: Map<VoiceCommand, List<String>> = emptyMap(),
+)
 
 /** Remove [deleteBefore] UTF-16 units before the insertion point, then insert [text]. */
 data class FormattedInsertion(val text: String, val deleteBefore: Int = 0)
@@ -39,7 +44,7 @@ object DictationFormatter {
     ): FormattedInsertion {
         val destructive = options.destructive && !field.isPrivate
         val pieces = if (options.enabled && field.acceptsCommands) {
-            VoiceCommandParser.parse(text, VoiceCommandPhrases.forLanguage(language), destructive)
+            VoiceCommandParser.parse(text, VoiceCommandPhrases.forLanguage(language).with(options.customPhrases), destructive)
         } else listOf(DictationPiece.Text(text.trim()))
 
         val out = StringBuilder()

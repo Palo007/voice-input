@@ -12,7 +12,57 @@ enum class VoiceCommand(val destructive: Boolean = false) {
  * The phrases of one language. Phrases are lowercase words separated by single spaces.
  * [literal] before a phrase makes it plain text.
  */
-class VoiceCommandLanguage(val tag: String, val phrases: Map<VoiceCommand, List<String>>, val literal: String)
+class VoiceCommandLanguage(val tag: String, val phrases: Map<VoiceCommand, List<String>>, val literal: String) {
+    /** This language plus the user's own phrases, which work alongside the built-in ones. */
+    fun with(custom: Map<VoiceCommand, List<String>>): VoiceCommandLanguage =
+        if (custom.isEmpty()) this
+        else VoiceCommandLanguage(tag, VoiceCommand.values().associateWith { command ->
+            (phrases[command].orEmpty() + custom[command].orEmpty().filter { it != literal }).distinct()
+        }, literal)
+}
+
+/**
+ * The user's own command phrases, stored as one line per command: `NewLine: next line, enter`.
+ * They apply in every language. Phrases are normalized like recognized words: lowercase, with
+ * punctuation around each word removed. A phrase used by two commands keeps only its first one.
+ */
+object CustomVoiceCommandPhrases {
+    fun parse(stored: String): Map<VoiceCommand, List<String>> {
+        val byName = VoiceCommand.values().associateBy { it.name }
+        val seen = mutableSetOf<String>()
+        val result = linkedMapOf<VoiceCommand, List<String>>()
+        stored.lineSequence().forEach { line ->
+            val command = byName[line.substringBefore(':', "").trim()] ?: return@forEach
+            val phrases = split(line.substringAfter(':')).filter(seen::add)
+            if (phrases.isNotEmpty()) result[command] = result[command].orEmpty() + phrases
+        }
+        return result
+    }
+
+    /** Comma-separated phrases as typed in settings, normalized; blanks and repeats dropped. */
+    fun split(typed: String): List<String> =
+        typed.split(',', ';', '\n').map(::normalize).filter(String::isNotEmpty).distinct()
+
+    fun serialize(phrases: Map<VoiceCommand, String>): String =
+        VoiceCommand.values().mapNotNull { command ->
+            val typed = phrases[command]?.replace('\n', ' ')?.trim().orEmpty()
+            if (typed.isEmpty()) null else "${command.name}: $typed"
+        }.joinToString("\n")
+
+    /** The text the user typed per command, for editing. */
+    fun typed(stored: String): Map<VoiceCommand, String> {
+        val byName = VoiceCommand.values().associateBy { it.name }
+        return stored.lineSequence().mapNotNull { line ->
+            byName[line.substringBefore(':', "").trim()]?.let { it to line.substringAfter(':').trim() }
+        }.toMap()
+    }
+
+    private fun normalize(phrase: String): String =
+        phrase.trim().split(Regex("\\s+"))
+            .map { word -> word.trim { !it.isLetterOrDigit() }.lowercase(Locale.ROOT) }
+            .filter(String::isNotEmpty)
+            .joinToString(" ")
+}
 
 /** Phrase tables per language. Add a language here; the parser and settings help list follow. */
 object VoiceCommandPhrases {

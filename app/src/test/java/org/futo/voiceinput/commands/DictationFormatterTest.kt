@@ -168,4 +168,32 @@ class DictationFormatterTest {
             }
         }
     }
+
+    @Test fun customPhrasesAreNormalizedAndRoundTrip() {
+        val stored = CustomVoiceCommandPhrases.serialize(mapOf(
+            VoiceCommand.NewLine to "Next Line, ENTER!, , enter",
+            VoiceCommand.Period to "  ",
+            VoiceCommand.Comma to "koma, enter"))
+        assertEquals("NewLine: Next Line, ENTER!, , enter\nComma: koma, enter", stored)
+        // "enter" stays with the first command that uses it.
+        assertEquals(mapOf(
+            VoiceCommand.NewLine to listOf("next line", "enter"),
+            VoiceCommand.Comma to listOf("koma")), CustomVoiceCommandPhrases.parse(stored))
+        assertEquals("koma, enter", CustomVoiceCommandPhrases.typed(stored)[VoiceCommand.Comma])
+        assertEquals(emptyMap<VoiceCommand, List<String>>(), CustomVoiceCommandPhrases.parse("Unknown: x\nno colon"))
+    }
+
+    @Test fun customPhrasesWorkInEveryLanguageAndKeepBuiltIns() {
+        val custom = CustomVoiceCommandPhrases.parse("Comma: koma\nNewLine: next line\nPeriod: literal")
+        val field = FieldProfile.from(MULTILINE, 0)
+        val options = VoiceCommandOptions(enabled = true, customPhrases = custom)
+        assertEquals("Hello, world\nBye.", DictationFormatter.format(
+            "Hello koma world next line bye period", "", field, options, "en", final = true).text)
+        assertEquals("Ahoj, svet\nČau", DictationFormatter.format(
+            "Ahoj koma svet next line čau", "", field, options, "sk", final = true).text)
+        assertEquals("Say koma", DictationFormatter.format(
+            "Say literal koma", "", field, options, "en", final = true).text)
+        assertEquals("Hello koma world", DictationFormatter.format(
+            "Hello koma world", "", field, VoiceCommandOptions(enabled = true), "en", final = true).text)
+    }
 }
