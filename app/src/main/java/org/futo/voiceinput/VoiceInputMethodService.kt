@@ -61,10 +61,10 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import kotlinx.coroutines.launch
 import org.futo.voiceinput.commands.FieldProfile
 import org.futo.voiceinput.commands.LastDictationMemory
-import org.futo.voiceinput.commands.CustomVoiceCommandPhrases
+import org.futo.voiceinput.commands.VoiceCommandMappings
 import org.futo.voiceinput.commands.VoiceCommandOptions
 import org.futo.voiceinput.migration.scheduleModelMigrationJob
-import org.futo.voiceinput.settings.VOICE_COMMANDS_CUSTOM
+import org.futo.voiceinput.settings.VOICE_COMMAND_MAPPINGS
 import org.futo.voiceinput.settings.VOICE_COMMANDS_DESTRUCTIVE
 import org.futo.voiceinput.settings.VOICE_COMMANDS_ENABLED
 import org.futo.voiceinput.settings.getSetting
@@ -333,7 +333,7 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, ViewModelS
         lifecycle.coroutineScope.launch {
             val enabled = getSetting(VOICE_COMMANDS_ENABLED)
             commandOptions = VoiceCommandOptions(enabled, enabled && getSetting(VOICE_COMMANDS_DESTRUCTIVE),
-                if (enabled) CustomVoiceCommandPhrases.parse(getSetting(VOICE_COMMANDS_CUSTOM)) else emptyMap())
+                if (enabled) VoiceCommandMappings.parse(getSetting(VOICE_COMMAND_MAPPINGS)) else VoiceCommandMappings())
         }
         // Commands, structured-field formatting and privacy guardrails follow the field type.
         val field = FieldProfile.from(info.inputType, info.imeOptions)

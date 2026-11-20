@@ -6,8 +6,8 @@ import java.util.Locale
 data class VoiceCommandOptions(
     val enabled: Boolean = false,
     val destructive: Boolean = false,
-    /** The user's own phrases from [CustomVoiceCommandPhrases], added to every language. */
-    val customPhrases: Map<VoiceCommand, List<String>> = emptyMap(),
+    /** The user's replaced phrases and own mappings. */
+    val mappings: VoiceCommandMappings = VoiceCommandMappings(),
 )
 
 /** Remove [deleteBefore] UTF-16 units before the insertion point, then insert [text]. */
@@ -22,6 +22,7 @@ data class FormattedInsertion(val text: String, val deleteBefore: Int = 0)
 object DictationFormatter {
     private const val RECOGNIZER_PUNCTUATION = ".,;:!?"
     private const val SENTENCE_END = ".?!"
+    private const val SNIPPET_MARKS = ".,;:!?…"
 
     fun format(
         text: String, before: String, field: FieldProfile, options: VoiceCommandOptions,
@@ -44,7 +45,7 @@ object DictationFormatter {
     ): FormattedInsertion {
         val destructive = options.destructive && !field.isPrivate
         val pieces = if (options.enabled && field.acceptsCommands) {
-            VoiceCommandParser.parse(text, VoiceCommandPhrases.forLanguage(language).with(options.customPhrases), destructive)
+            VoiceCommandParser.parse(text, VoiceCommandPhrases.forLanguage(language).with(options.mappings), destructive)
         } else listOf(DictationPiece.Text(text.trim()))
 
         val out = StringBuilder()
@@ -65,6 +66,19 @@ object DictationFormatter {
                     nextCase = Case.Keep
                     if (out.isNotEmpty() && out.last() != '\n' && !out.last().isWhitespace()) out.append(' ')
                     out.append(chunk)
+                }
+                is DictationPiece.Snippet -> {
+                    // A single punctuation mark such as ";" attaches to the text before; other text gets a space.
+                    val word = piece.text.length != 1 || piece.text[0] !in SNIPPET_MARKS
+                    if (word) {
+                        if (out.isNotEmpty() && out.last() != '\n' && !out.last().isWhitespace()) out.append(' ')
+                    } else {
+                        trimTrailingSpaces(out)
+                        if (out.isEmpty() && attach == Attach.None) attach = Attach.Punctuation
+                    }
+                    out.append(piece.text)
+                    afterCommand = !word
+                    nextCase = Case.Keep
                 }
                 is DictationPiece.Command -> {
                     afterCommand = true

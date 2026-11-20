@@ -169,31 +169,35 @@ class DictationFormatterTest {
         }
     }
 
-    @Test fun customPhrasesAreNormalizedAndRoundTrip() {
-        val stored = CustomVoiceCommandPhrases.serialize(mapOf(
-            VoiceCommand.NewLine to "Next Line, ENTER!, , enter",
-            VoiceCommand.Period to "  ",
-            VoiceCommand.Comma to "koma, enter"))
-        assertEquals("NewLine: Next Line, ENTER!, , enter\nComma: koma, enter", stored)
-        // "enter" stays with the first command that uses it.
-        assertEquals(mapOf(
-            VoiceCommand.NewLine to listOf("next line", "enter"),
-            VoiceCommand.Comma to listOf("koma")), CustomVoiceCommandPhrases.parse(stored))
-        assertEquals("koma, enter", CustomVoiceCommandPhrases.typed(stored)[VoiceCommand.Comma])
-        assertEquals(emptyMap<VoiceCommand, List<String>>(), CustomVoiceCommandPhrases.parse("Unknown: x\nno colon"))
+    @Test fun mappingsRoundTripAndIgnoreJunk() {
+        val mappings = VoiceCommandMappings(
+            overrides = mapOf(("en" to "comma") to "Koma!, comma", ("sk" to "bodka") to "  "),
+            snippets = mapOf(("en" to 0) to ("smiley\t" to ":)"), ("en" to 1) to ("" to "")))
+        val stored = mappings.serialize()
+        assertEquals("R\ten\tcomma\tKoma!, comma\nS\ten\t0\tsmiley \t:)", stored)
+        assertEquals(VoiceCommandMappings(
+            overrides = mapOf(("en" to "comma") to "Koma!, comma"),
+            snippets = mapOf(("en" to 0) to ("smiley " to ":)"))), VoiceCommandMappings.parse(stored))
+        assertTrue(VoiceCommandMappings.parse("S\ten\t7\tx\ty\nnonsense\nR\ten").isEmpty())
     }
 
-    @Test fun customPhrasesWorkInEveryLanguageAndKeepBuiltIns() {
-        val custom = CustomVoiceCommandPhrases.parse("Comma: koma\nNewLine: next line\nPeriod: literal")
+    @Test fun replacedPhrasesAndOwnMappingsFollowTheLanguage() {
+        val mappings = VoiceCommandMappings(
+            overrides = mapOf(("en" to "comma") to "koma", ("en" to "new line") to "next line, enter",
+                ("sk" to "bodka") to "stop"),
+            snippets = mapOf(("en" to 0) to ("Smiley" to ":)"), ("en" to 1) to ("my mail" to "me@example.com"), ("en" to 2) to ("semi" to ";"),
+                ("sk" to 0) to ("podpis" to "S pozdravom")))
         val field = FieldProfile.from(MULTILINE, 0)
-        val options = VoiceCommandOptions(enabled = true, customPhrases = custom)
-        assertEquals("Hello, world\nBye.", DictationFormatter.format(
-            "Hello koma world next line bye period", "", field, options, "en", final = true).text)
-        assertEquals("Ahoj, svet\nČau", DictationFormatter.format(
-            "Ahoj koma svet next line čau", "", field, options, "sk", final = true).text)
-        assertEquals("Say koma", DictationFormatter.format(
-            "Say literal koma", "", field, options, "en", final = true).text)
-        assertEquals("Hello koma world", DictationFormatter.format(
-            "Hello koma world", "", field, VoiceCommandOptions(enabled = true), "en", final = true).text)
+        val options = VoiceCommandOptions(enabled = true, mappings = mappings)
+        fun say(text: String, language: String) = DictationFormatter.format(text, "", field, options, language, final = true).text
+        // The replaced English "comma" is plain text now; its replacement and other built-ins work.
+        assertEquals("Hello comma world, ok\nBye.", say("Hello comma world koma ok next line bye period", "en"))
+        assertEquals("Hi\nThere", say("Hi enter there", "en"))
+        assertEquals("Thanks :) Write me@example.com", say("Thanks smiley. Write my mail", "en"))
+        assertEquals("Say smiley", say("Say literal smiley", "en"))
+        assertEquals("One; two", say("One semi, two", "en"))
+        // Slovak has its own replacements and mappings; English ones do not apply there.
+        assertEquals("Ahoj. Koma S pozdravom", say("Ahoj stop koma podpis", "sk"))
+        assertEquals("Ahoj bodka", say("Ahoj bodka", "sk"))
     }
 }

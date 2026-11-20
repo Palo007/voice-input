@@ -177,8 +177,8 @@ val EDIT_BUTTONS_WHILE_DICTATING = SettingsKey(booleanPreferencesKey("edit_butto
 val VOICE_COMMANDS_ENABLED = SettingsKey(booleanPreferencesKey("voice_commands_enabled"), false)
 /** "delete that" and "undo dictation"; also needs VOICE_COMMANDS_ENABLED. Off by default. */
 val VOICE_COMMANDS_DESTRUCTIVE = SettingsKey(booleanPreferencesKey("voice_commands_destructive"), false)
-/** The user's own command phrases, one line per command; see CustomVoiceCommandPhrases. */
-val VOICE_COMMANDS_CUSTOM = SettingsKey(stringPreferencesKey("voice_commands_custom"), "")
+/** Replaced command phrases and own mappings per language; see VoiceCommandMappings. */
+val VOICE_COMMAND_MAPPINGS = SettingsKey(stringPreferencesKey("voice_command_mappings"), "")
 /**
  * Parakeet models spell Cyrillic letters in Latin letters ("стопс" -> "stops"). Multilingual V3 models
  * sometimes write accented English in Cyrillic; English and Slovak dictation never need it. On by default.

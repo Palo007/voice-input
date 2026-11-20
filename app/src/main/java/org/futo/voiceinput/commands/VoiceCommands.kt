@@ -12,56 +12,78 @@ enum class VoiceCommand(val destructive: Boolean = false) {
  * The phrases of one language. Phrases are lowercase words separated by single spaces.
  * [literal] before a phrase makes it plain text.
  */
-class VoiceCommandLanguage(val tag: String, val phrases: Map<VoiceCommand, List<String>>, val literal: String) {
-    /** This language plus the user's own phrases, which work alongside the built-in ones. */
-    fun with(custom: Map<VoiceCommand, List<String>>): VoiceCommandLanguage =
-        if (custom.isEmpty()) this
-        else VoiceCommandLanguage(tag, VoiceCommand.values().associateWith { command ->
-            (phrases[command].orEmpty() + custom[command].orEmpty().filter { it != literal }).distinct()
-        }, literal)
+class VoiceCommandLanguage(
+    val tag: String,
+    val phrases: Map<VoiceCommand, List<String>>,
+    val literal: String,
+    /** The user's own phrases that type text: normalized phrase to the text to insert. */
+    val snippets: Map<String, String> = emptyMap(),
+) {
+    /** This language with the user's replaced phrases and own mappings for its [tag]. */
+    fun with(mappings: VoiceCommandMappings): VoiceCommandLanguage {
+        if (mappings.isEmpty()) return this
+        val own = (0 until VoiceCommandMappings.SNIPPETS).mapNotNull { mappings.snippets[tag to it] }
+            .mapNotNull { (say, types) ->
+                val phrase = VoiceCommandMappings.normalize(say)
+                val text = types.trim()
+                if (phrase.isEmpty() || phrase == literal || text.isEmpty()) null else phrase to text
+            }.distinctBy { it.first }.toMap()
+        return VoiceCommandLanguage(tag, phrases.mapValues { (_, list) ->
+            list.flatMap { phrase ->
+                mappings.overrides[tag to phrase]?.let(VoiceCommandMappings::split)?.takeIf { it.isNotEmpty() }
+                    ?: listOf(phrase)
+            }.filter { it != literal && it !in own }.distinct()
+        }, literal, own)
+    }
 }
 
 /**
- * The user's own command phrases, stored as one line per command: `NewLine: next line, enter`.
- * They apply in every language. Phrases are normalized like recognized words: lowercase, with
- * punctuation around each word removed. A phrase used by two commands keeps only its first one.
+ * The user's changes to the phrase tables. [overrides] replace a built-in phrase of a language,
+ * keyed by (language tag, built-in phrase), with comma-separated phrases as typed. [snippets] are
+ * up to [SNIPPETS] own mappings per language, keyed by (language tag, slot), from a phrase to the
+ * text it types. Stored as tab-separated lines; the contents are user settings, not dictation.
  */
-object CustomVoiceCommandPhrases {
-    fun parse(stored: String): Map<VoiceCommand, List<String>> {
-        val byName = VoiceCommand.values().associateBy { it.name }
-        val seen = mutableSetOf<String>()
-        val result = linkedMapOf<VoiceCommand, List<String>>()
-        stored.lineSequence().forEach { line ->
-            val command = byName[line.substringBefore(':', "").trim()] ?: return@forEach
-            val phrases = split(line.substringAfter(':')).filter(seen::add)
-            if (phrases.isNotEmpty()) result[command] = result[command].orEmpty() + phrases
+data class VoiceCommandMappings(
+    val overrides: Map<Pair<String, String>, String> = emptyMap(),
+    val snippets: Map<Pair<String, Int>, Pair<String, String>> = emptyMap(),
+) {
+    fun isEmpty() = overrides.values.all(String::isBlank) && snippets.values.all { it.first.isBlank() && it.second.isBlank() }
+
+    fun serialize(): String = (
+        overrides.filterValues(String::isNotBlank).map { (key, value) -> listOf("R", key.first, key.second, value) } +
+        snippets.filterValues { it.first.isNotBlank() || it.second.isNotBlank() }
+            .map { (key, value) -> listOf("S", key.first, key.second.toString(), value.first, value.second) }
+    ).sortedBy { it.joinToString("\t") }.joinToString("\n") { fields -> fields.joinToString("\t") { clean(it) } }
+
+    companion object {
+        const val SNIPPETS = 3
+
+        fun parse(stored: String): VoiceCommandMappings {
+            val overrides = mutableMapOf<Pair<String, String>, String>()
+            val snippets = mutableMapOf<Pair<String, Int>, Pair<String, String>>()
+            stored.lineSequence().map { it.split('\t') }.forEach { f ->
+                when {
+                    f.size == 4 && f[0] == "R" -> overrides[f[1] to f[2]] = f[3]
+                    f.size == 5 && f[0] == "S" -> f[2].toIntOrNull()?.takeIf { it in 0 until SNIPPETS }
+                        ?.let { snippets[f[1] to it] = f[3] to f[4] }
+                }
+            }
+            return VoiceCommandMappings(overrides, snippets)
         }
-        return result
+
+        /** Comma-separated phrases as typed, normalized; blanks and repeats dropped. */
+        fun split(typed: String): List<String> =
+            typed.split(',', ';').map(::normalize).filter(String::isNotEmpty).distinct()
+
+        /** Like recognized words: lowercase, punctuation around each word removed. */
+        fun normalize(phrase: String): String =
+            phrase.trim().split(Regex("\\s+"))
+                .map { word -> word.trim { !it.isLetterOrDigit() }.lowercase(Locale.ROOT) }
+                .filter(String::isNotEmpty)
+                .joinToString(" ")
+
+        private fun clean(value: String) = value.replace(Regex("[\\t\\r\\n]"), " ")
     }
-
-    /** Comma-separated phrases as typed in settings, normalized; blanks and repeats dropped. */
-    fun split(typed: String): List<String> =
-        typed.split(',', ';', '\n').map(::normalize).filter(String::isNotEmpty).distinct()
-
-    fun serialize(phrases: Map<VoiceCommand, String>): String =
-        VoiceCommand.values().mapNotNull { command ->
-            val typed = phrases[command]?.replace('\n', ' ')?.trim().orEmpty()
-            if (typed.isEmpty()) null else "${command.name}: $typed"
-        }.joinToString("\n")
-
-    /** The text the user typed per command, for editing. */
-    fun typed(stored: String): Map<VoiceCommand, String> {
-        val byName = VoiceCommand.values().associateBy { it.name }
-        return stored.lineSequence().mapNotNull { line ->
-            byName[line.substringBefore(':', "").trim()]?.let { it to line.substringAfter(':').trim() }
-        }.toMap()
-    }
-
-    private fun normalize(phrase: String): String =
-        phrase.trim().split(Regex("\\s+"))
-            .map { word -> word.trim { !it.isLetterOrDigit() }.lowercase(Locale.ROOT) }
-            .filter(String::isNotEmpty)
-            .joinToString(" ")
 }
 
 /** Phrase tables per language. Add a language here; the parser and settings help list follow. */
@@ -102,6 +124,8 @@ object VoiceCommandPhrases {
 sealed interface DictationPiece {
     data class Text(val text: String) : DictationPiece
     data class Command(val command: VoiceCommand) : DictationPiece
+    /** A user mapping: [text] is inserted as typed in settings. */
+    data class Snippet(val text: String) : DictationPiece
 }
 
 /**
@@ -117,9 +141,10 @@ object VoiceCommandParser {
 
     fun parse(text: String, language: VoiceCommandLanguage, destructive: Boolean): List<DictationPiece> {
         val tokens = tokenize(text)
-        val phrases = language.phrases.entries
+        val phrases = (language.phrases.entries
             .filter { destructive || !it.key.destructive }
-            .flatMap { (command, list) -> list.map { it.split(' ') to command } }
+            .flatMap { (command, list) -> list.map { it.split(' ') to (DictationPiece.Command(command) as DictationPiece) } } +
+            language.snippets.map { (phrase, text) -> phrase.split(' ') to DictationPiece.Snippet(text) })
             .sortedByDescending { it.first.size }
         val pieces = mutableListOf<DictationPiece>()
         val pending = StringBuilder()
@@ -141,8 +166,8 @@ object VoiceCommandParser {
                 }
             }
             val found = match(phrases, tokens, i)
-            val accepted = found?.takeIf { (size, command) ->
-                !command.destructive || (
+            val accepted = found?.takeIf { (size, piece) ->
+                (piece as? DictationPiece.Command)?.command?.destructive != true || (
                     (i == 0 || i == afterCommand || tokens[i - 1].trailing.any { it in SENTENCE_END }) &&
                     (i + size == tokens.size || tokens[i + size - 1].trailing.any { it in SENTENCE_END }))
             }
@@ -150,7 +175,7 @@ object VoiceCommandParser {
             pending.append(text, copied, token.start)
             pending.toString().trim().takeIf { it.isNotEmpty() }?.let { pieces += DictationPiece.Text(it) }
             pending.clear()
-            pieces += DictationPiece.Command(accepted.second)
+            pieces += accepted.second
             i += accepted.first
             copied = tokens[i - 1].end
             afterCommand = i
@@ -160,13 +185,13 @@ object VoiceCommandParser {
         return pieces
     }
 
-    private fun match(phrases: List<Pair<List<String>, VoiceCommand>>, tokens: List<Token>, index: Int): Pair<Int, VoiceCommand>? {
-        for ((words, command) in phrases) {
+    private fun match(phrases: List<Pair<List<String>, DictationPiece>>, tokens: List<Token>, index: Int): Pair<Int, DictationPiece>? {
+        for ((words, piece) in phrases) {
             if (index + words.size > tokens.size) continue
             if (words.indices.all { k ->
                     val token = tokens[index + k]
                     token.core == words[k] && !token.leading && (k == words.size - 1 || token.trailing.isEmpty())
-                }) return words.size to command
+                }) return words.size to piece
         }
         return null
     }

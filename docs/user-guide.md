@@ -121,12 +121,15 @@ phone fields get no commands. Audio history keeps the words as spoken. See the
 [voice command spec](specs/voice-commands-field-formatting.md) for the full
 phrase table.
 
-Under **Your own phrases** you can add extra trigger words for each command,
-separated by commas. Use words your model recognizes reliably, for example
-"koma" for a comma, or "next line" for a line break. They work next to the
-built-in phrases in every language. A phrase always acts as a command, so pick
-words you would not otherwise dictate; say "literal" before one to type it
-instead. To fix misheard ordinary words, use **Personal vocabulary**.
+Each language has a table with the built-in phrases on the left. Type your own
+phrase on the right to replace one, for example "koma" instead of "comma", or
+several separated by commas ("koma, comma") to keep both. An empty field keeps
+the built-in phrase. Below each table, **Your own mappings** has three slots for
+a phrase and the text it types, for example "smiley" → ":)". A single
+punctuation mark such as ";" attaches to the word before it. Pick words your
+model recognizes reliably and that you would not otherwise dictate; say
+"literal" ("doslova" in Slovak) before one to type it instead. To fix misheard
+ordinary words, use **Personal vocabulary**.
 
 ## Theme
 
