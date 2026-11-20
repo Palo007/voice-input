@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -173,10 +172,11 @@ fun DictationLetterKeyboard(onEdit: (DictationEdit) -> Unit, onClose: () -> Unit
         }
         Column(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().height(ROW_HEIGHT)) { Letters(0) }
+            // Flush left like the rows around it; word erase fills the right edge.
             Row(Modifier.fillMaxWidth().height(ROW_HEIGHT)) {
-                Spacer(Modifier.weight(0.5f))
                 Letters(1)
-                Spacer(Modifier.weight(0.5f))
+                ActionKey("word", stringResource(R.string.dictation_edit_delete_word),
+                    prominent = true, repeats = true, onPress = { edit(DictationEdit.DeleteWord) }) { BackspaceIcon(22) }
             }
             // The last two rows share a tall key on the right that returns to the editing buttons.
             Row(Modifier.fillMaxWidth().height(ROW_HEIGHT * 2)) {
@@ -197,14 +197,12 @@ fun DictationLetterKeyboard(onEdit: (DictationEdit) -> Unit, onClose: () -> Unit
                         }
                         Letters(2)
                     }
-                    // Space at the left edge, the erase keys beside it, then the cursor keys together.
+                    // Wide space at the left edge, character erase beside it, then the cursor keys together.
                     Row(Modifier.fillMaxWidth().height(ROW_HEIGHT)) {
-                        ActionKey("space", stringResource(R.string.dictation_edit_space), weight = 3f, repeats = true,
+                        ActionKey("space", stringResource(R.string.dictation_edit_space), weight = 4.25f, repeats = true,
                             onPress = { edit(DictationEdit.Space) }) { EditLabel(stringResource(R.string.dictation_edit_space_short)) }
                         ActionKey("delete", stringResource(R.string.dictation_edit_delete_character), weight = 1.25f,
                             repeats = true, onPress = { edit(DictationEdit.DeleteCharacter) }) { BackspaceIcon(20) }
-                        ActionKey("word", stringResource(R.string.dictation_edit_delete_word), weight = 1.25f,
-                            prominent = true, repeats = true, onPress = { edit(DictationEdit.DeleteWord) }) { BackspaceIcon(22) }
                         ActionKey("left", stringResource(R.string.dictation_letters_cursor_left), repeats = true,
                             onPress = { edit(DictationEdit.MoveCursor(forward = false)) }) {
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null)
