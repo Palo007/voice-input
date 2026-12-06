@@ -24,6 +24,7 @@ import org.futo.voiceinput.settings.ScrollableList
 import org.futo.voiceinput.settings.SettingSliderDataStore
 import org.futo.voiceinput.settings.SettingRadio
 import org.futo.voiceinput.settings.SettingToggleDataStore
+import org.futo.voiceinput.settings.STOP_DICTATION_ON_FOCUS_LOSS
 import org.futo.voiceinput.settings.SettingsViewModel
 import org.futo.voiceinput.settings.Tip
 import org.futo.voiceinput.settings.isParakeetSelected
@@ -47,6 +48,14 @@ fun InputScreen(
             ENABLE_SOUND,
             subtitle = stringResource(R.string.will_play_a_sound_when_started_cancelled),
             disabledSubtitle = stringResource(R.string.will_not_play_sounds_when_started_cancelled)
+        )
+
+        Spacer(modifier = Modifier.height(32.dp))
+
+        SettingToggleDataStore(
+            stringResource(R.string.stop_dictation_on_focus_loss),
+            STOP_DICTATION_ON_FOCUS_LOSS,
+            subtitle = stringResource(R.string.stop_dictation_on_focus_loss_info)
         )
 
         Spacer(modifier = Modifier.height(32.dp))

@@ -106,6 +106,15 @@ models (TDT V3, Orukeet, Ultra and the Slovak model):
   ABC button for letter keys. Dictation keeps running while you edit, and it
   also continues at the new cursor if you move the cursor or edit the field.
 
+**Stop dictation when leaving the text field** is in **Recording options**.
+It applies to the keyboard only. When on, tapping anywhere outside the keyboard
+(an app's Send button, the text field itself, another app), switching apps or
+locking the screen stops dictation and keeps the live text already shown; there
+is no final transcription pass, so with a model without live text nothing is
+inserted. It then switches back to your previous keyboard, as a finished
+dictation does, so the next text field does not start dictation.
+Off by default.
+
 The [model guide](model-guide.md#live-text-at-pauses) describes both in detail,
 together with **Retranscribe the whole recording at the end**, **Keep two
 models loaded** and **Latin letters only**.

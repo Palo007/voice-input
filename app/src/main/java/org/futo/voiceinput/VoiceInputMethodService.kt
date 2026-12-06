@@ -1,10 +1,14 @@
 package org.futo.voiceinput
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.text.InputType
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
@@ -41,6 +45,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleCoroutineScope
@@ -64,6 +69,7 @@ import org.futo.voiceinput.commands.LastDictationMemory
 import org.futo.voiceinput.commands.VoiceCommandMappings
 import org.futo.voiceinput.commands.VoiceCommandOptions
 import org.futo.voiceinput.migration.scheduleModelMigrationJob
+import org.futo.voiceinput.settings.STOP_DICTATION_ON_FOCUS_LOSS
 import org.futo.voiceinput.settings.VOICE_COMMAND_MAPPINGS
 import org.futo.voiceinput.settings.VOICE_COMMANDS_DESTRUCTIVE
 import org.futo.voiceinput.settings.VOICE_COMMANDS_ENABLED
@@ -177,6 +183,9 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, ViewModelS
 
         scheduleUpdateCheckingJob(applicationContext)
         scheduleModelMigrationJob(applicationContext)
+        ContextCompat.registerReceiver(
+            this, screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF),
+            ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     private val recognizer = object : RecognizerView() {
@@ -280,6 +289,15 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, ViewModelS
         }
 
         window.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // A tap outside the keyboard (an app's Send button, the field, another app) arrives as
+        // ACTION_OUTSIDE on the decor view; the tap itself still goes to the app underneath.
+        window.window?.addFlags(WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH)
+        decorView?.setOnTouchListener { _, event ->
+            if (event.actionMasked != MotionEvent.ACTION_OUTSIDE) return@setOnTouchListener false
+            stopDictationKeepingText()
+            // Consumed, so the dialog never treats it as a cancelling outside touch.
+            true
+        }
     }
 
     private var composeView: ComposeView? = null
@@ -316,6 +334,29 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, ViewModelS
         freezeLiveText = { recognizer.freezeLiveTextForUserEdit() }) { recognizer.reset() }
     private var changingConfiguration = false
 
+    @Volatile private var stopOnFocusLoss = STOP_DICTATION_ON_FOCUS_LOSS.default
+
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF) stopDictationKeepingText()
+        }
+    }
+
+    /**
+     * STOP_DICTATION_ON_FOCUS_LOSS: ends the current dictation, keeps the live text shown so far
+     * (the composing text is committed as it stands; no final pass) and switches back to the
+     * previous keyboard, as a finished dictation does, so the next field does not dictate.
+     * On a tap outside the keyboard this runs on the touch down, before the app handles the tap.
+     */
+    private fun stopDictationKeepingText() {
+        if (!stopOnFocusLoss || changingConfiguration || !recognizer.isDictating) return
+        runCatching { recognizer.onCancel() }.onFailure {
+            inputSession.cancel()
+            org.futo.voiceinput.diagnostics.AppDiagnostics.event(
+                org.futo.voiceinput.diagnostics.DiagnosticEvent.KEYBOARD_SWITCH_FAILED, error = it)
+        }
+    }
+
     override fun onStartInput(info: EditorInfo, restarting: Boolean) {
         super.onStartInput(info, restarting)
         inputSession.startInput(ImeEditorKey(info.packageName, info.fieldId, info.inputType, info.imeOptions),
@@ -334,6 +375,7 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, ViewModelS
             val enabled = getSetting(VOICE_COMMANDS_ENABLED)
             commandOptions = VoiceCommandOptions(enabled, enabled && getSetting(VOICE_COMMANDS_DESTRUCTIVE),
                 if (enabled) VoiceCommandMappings.parse(getSetting(VOICE_COMMAND_MAPPINGS)) else VoiceCommandMappings())
+            stopOnFocusLoss = getSetting(STOP_DICTATION_ON_FOCUS_LOSS)
         }
         // Commands, structured-field formatting and privacy guardrails follow the field type.
         val field = FieldProfile.from(info.inputType, info.imeOptions)
@@ -353,15 +395,18 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, ViewModelS
         } else {
             recognizer.refreshContent()
         }
-        // TODO: Idle state
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        // Hiding the keyboard (an app switch, the screen locking, leaving the field) would only
+        // reset dictation below; with the setting on, also switch back to the previous keyboard.
+        stopDictationKeepingText()
         // super would finish composition even while the same session's view is being recreated.
         inputSession.finishView(recreating = changingConfiguration)
     }
 
     override fun onFinishInput() {
+        stopDictationKeepingText()
         inputSession.finishInput()
         super.onFinishInput()
     }
@@ -387,6 +432,7 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, ViewModelS
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(screenOffReceiver) }
         inputSession.cancel()
         super.onDestroy()
         handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)

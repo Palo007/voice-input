@@ -114,6 +114,13 @@ fun <T> LifecycleOwner.deferSetSetting(key: SettingsKey<T>, value: T): Job {
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 val ENABLE_SOUND = SettingsKey(booleanPreferencesKey("enable_sounds"), true)
+/**
+ * IME only: a tap outside the keyboard, leaving the field, switching apps or locking the screen
+ * stops dictation, keeps the live text shown so far and switches back to the previous keyboard.
+ * Off by default.
+ */
+val STOP_DICTATION_ON_FOCUS_LOSS =
+    SettingsKey(booleanPreferencesKey("stop_dictation_on_focus_loss"), false)
 val UNOBTRUSIVE_RECOGNIZER = SettingsKey(booleanPreferencesKey("unobtrusive_recognizer"), false)
 val ENABLE_ANIMATIONS = SettingsKey(booleanPreferencesKey("enable_animations"), true)
 val VERBOSE_PROGRESS = SettingsKey(booleanPreferencesKey("verbose_progress"), false)

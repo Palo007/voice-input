@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.layout
 import androidx.lifecycle.LifecycleCoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.futo.voiceinput.ml.RunState
 import org.futo.voiceinput.recognition.RecognitionModel
@@ -881,7 +882,18 @@ abstract class RecognizerView {
         recognizer.finishRecognizerIfRecording()
     }
 
+    /** True from the start of [init] until the result or a failure. */
+    val isDictating: Boolean
+        get() = initJob?.isActive == true ||
+            presentation.phase != RecognitionUiPhase.Inactive || recognizer.isCurrentlyRecording()
+
+    /** Settings, language and model start for one field; cancelled by [reset]. */
+    private var initJob: Job? = null
+
     fun reset() {
+        // A pending start must not begin recording after the dictation was stopped.
+        initJob?.cancel()
+        initJob = null
         presentation = presentation.end()
         dictationEditing = false
         lettersOpen = false
@@ -896,7 +908,8 @@ abstract class RecognizerView {
 
         recognizer.dictationEditingHost = supportsDictationEditing
         recognizer.privateTarget = privateTarget
-        lifecycleScope.launch {
+        initJob?.cancel()
+        initJob = lifecycleScope.launch {
             recognizer.liveBenchmarkSession = liveBenchmarkSession
             loadSettings()
             if (liveBenchmarkSession != null) { shouldRequestLanguage = false; languages = setOf("en") }
