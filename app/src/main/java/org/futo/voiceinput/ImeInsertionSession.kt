@@ -111,6 +111,9 @@ internal class ImeInsertionSession(
     /** Absolute cursor after the last edit while no live text composes; null when unknown. */
     private var editCursor: Int? = null
 
+    /** Text of this dictation is already in the field, live or committed by an editing button. */
+    val holdsText: Boolean get() = composingText != null || editCursor != null
+
     /** [language] selects the voice-command phrases; see [InsertionFormatting]. */
     fun partial(text: String, language: String? = null): Boolean = deliver(text, composing = true, language)
 

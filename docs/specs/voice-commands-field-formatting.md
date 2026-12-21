@@ -35,6 +35,13 @@ Matching ignores case and punctuation that the recognizer attached to the words 
 
 **Literal words.** "literal" (Slovak "doslova") before a phrase inserts the phrase as text: "a literal new line of products" → "a new line of products". Commands that are off are always plain text.
 
+**Replaced phrases and own mappings.** Settings > Voice commands lets each language replace a command's built-in phrase (comma-separated for several) and add three phrase → text mappings.
+
+- Mapped text is inserted as typed: field capitalization does not change it.
+- A single punctuation mark (`.,;:!?…`) attaches to the word before it and replaces a recognizer-added mark there.
+- After mapped text with letters or digits the recognizer's punctuation is kept ("my mail?" → `me@example.com?`). After symbols and short emoticons (`:)`, `:D`, `<3`) it is dropped.
+- Mappings apply only where commands do (see [Field types](#field-types)).
+
 ## Spacing and capitalization
 
 - Punctuation attaches to the word before it: spaces and one recognizer-added `.` or `,` before it are replaced ("Hello. Comma" → "Hello,"). Recognizer punctuation right after the command is dropped. One space follows when more text follows.

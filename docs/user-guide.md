@@ -112,7 +112,9 @@ It applies to the keyboard only. When on, tapping anywhere outside the keyboard
 locking the screen stops dictation and keeps the live text already shown; there
 is no final transcription pass, so with a model without live text nothing is
 inserted. It then switches back to your previous keyboard, as a finished
-dictation does, so the next text field does not start dictation.
+dictation does, so the next text field does not start dictation. A tap while a
+stopped recording is still being processed does not discard it when no text is
+shown yet; once text is shown, the tap keeps that text.
 Off by default.
 
 The [model guide](model-guide.md#live-text-at-pauses) describes both in detail,
@@ -137,7 +139,11 @@ the built-in phrase. Below each table, **Your own mappings** has three slots for
 a phrase and the text it types, for example "smiley" → ":)". A single
 punctuation mark such as ";" attaches to the word before it. Pick words your
 model recognizes reliably and that you would not otherwise dictate; say
-"literal" ("doslova" in Slovak) before one to type it instead. To fix misheard
+"literal" ("doslova" in Slovak) before one to type it instead. Mapped text is
+inserted exactly as you typed it, whatever the field's capitalization. A period,
+comma or question mark after mapped words stays; after a symbol or emoticon it is
+dropped. Like the commands, mappings do not work in email, web address, number,
+phone, date or password fields. To fix misheard
 ordinary words, use **Personal vocabulary**.
 
 ## Theme

@@ -91,6 +91,8 @@ class DictationFormatterTest {
         Case("password unchanged", "Hunter comma two.", "Hunter comma two.", PASSWORD),
         // Delete that and undo dictation.
         Case("delete that removes last sentence", "Hello there. How are you? Delete that.", "Hello there.", TEXT),
+        Case("delete that after a quoted sentence", "He said \"go now.\" Bye. Delete that.", "He said \"go now.\"", TEXT),
+        Case("delete that keeps a dotted word whole", "See you. Open example.com today. Delete that.", "See you.", TEXT),
         Case("delete that then more text", "One. Two. Delete that. Three.", "One. Three.", TEXT),
         Case("undo dictation clears the dictation", "Hello there. Undo dictation.", "", TEXT),
         Case("delete that inside a sentence is text", "Please delete that file.", "Please delete that file.", TEXT),
@@ -199,5 +201,30 @@ class DictationFormatterTest {
         // Slovak has its own replacements and mappings; English ones do not apply there.
         assertEquals("Ahoj. Koma S pozdravom", say("Ahoj stop koma podpis", "sk"))
         assertEquals("Ahoj bodka", say("Ahoj bodka", "sk"))
+    }
+
+    @Test fun ownMappingsAreTypedAsConfigured() {
+        val options = VoiceCommandOptions(enabled = true, destructive = true, mappings = VoiceCommandMappings(
+            snippets = mapOf(("en" to 0) to ("my mail" to "me@example.com"), ("en" to 1) to ("semi" to ";"),
+                ("en" to 2) to ("grin" to ":D"))))
+        val abbreviation = VoiceCommandOptions(enabled = true, mappings = VoiceCommandMappings(
+            snippets = mapOf(("en" to 0) to ("and so on" to "etc."))))
+        assertEquals("Milk, etc.? Yes", DictationFormatter.format("Milk, and so on? Yes", "",
+            FieldProfile.from(MULTILINE, 0), abbreviation, "en", final = true).text)
+        fun say(text: String, inputType: Int = MULTILINE) = DictationFormatter.format(
+            text, "", FieldProfile.from(inputType, 0), options, "en", final = true).text
+        // No field capitalization changes mapped text.
+        assertEquals("me@example.com is mine", say("My mail is mine"))
+        assertEquals("Write me@example.com Now", say("write my mail now", WORDS))
+        assertEquals("WRITE me@example.com NOW", say("write my mail now", CAPS))
+        // A mark mapping replaces the recognizer's mark.
+        assertEquals("First; second", say("First, semi, second"))
+        // Mapped words keep the sentence's punctuation; emoticons drop it.
+        assertEquals("Is this me@example.com? Thanks", say("Is this my mail? Thanks"))
+        assertEquals("Write to me@example.com, please", say("Write to my mail, please"))
+        assertEquals("Write me@example.com.", say("Write my mail period"))
+        assertEquals("Nice :D Bye", say("Nice grin. Bye"))
+        // Text deleted by a command no longer protects what comes after it.
+        assertEquals("Hello", say("My mail. Delete that. hello"))
     }
 }

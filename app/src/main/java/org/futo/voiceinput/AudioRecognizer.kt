@@ -496,6 +496,8 @@ abstract class RecordingSession {
     }
 
     fun reset() {
+        createJob?.cancel()
+        createJob = null
         diagnostics?.end(DiagnosticEvent.SESSION_RESET)
         diagnosticSamplingJob?.cancel()
         isVADPaused = false
@@ -944,11 +946,15 @@ abstract class RecordingSession {
         }
     }
 
+    /** Settings and model checks of [create]; cancelled by [reset] so a stopped start never records. */
+    private var createJob: Job? = null
+
     fun create() {
         selectedModelName = null
         loading()
 
-        lifecycleScope.launch {
+        createJob?.cancel()
+        createJob = lifecycleScope.launch {
             val base = liveBenchmarkSession?.selection ?: savedSelection()
             baseSelection = base
             routingAvailable = liveBenchmarkSession == null &&

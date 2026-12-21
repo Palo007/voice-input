@@ -294,7 +294,9 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, ViewModelS
         window.window?.addFlags(WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH)
         decorView?.setOnTouchListener { _, event ->
             if (event.actionMasked != MotionEvent.ACTION_OUTSIDE) return@setOnTouchListener false
-            stopDictationKeepingText()
+            // After recording has stopped, a tap must not discard a result that is all still to come.
+            // With text already in the field it is stopped, as the tap may move the cursor.
+            if (!recognizer.isFinalizing || inputSession.insertion?.holdsText == true) stopDictationKeepingText()
             // Consumed, so the dialog never treats it as a cancelling outside touch.
             true
         }

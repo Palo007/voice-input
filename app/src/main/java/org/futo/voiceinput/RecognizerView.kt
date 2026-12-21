@@ -887,6 +887,11 @@ abstract class RecognizerView {
         get() = initJob?.isActive == true ||
             presentation.phase != RecognitionUiPhase.Inactive || recognizer.isCurrentlyRecording()
 
+    /** Recording has stopped and the result is still being worked on. */
+    val isFinalizing: Boolean
+        get() = presentation.phase == RecognitionUiPhase.Processing ||
+            presentation.phase == RecognitionUiPhase.Cleaning
+
     /** Settings, language and model start for one field; cancelled by [reset]. */
     private var initJob: Job? = null
 

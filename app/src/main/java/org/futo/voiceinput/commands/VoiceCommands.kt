@@ -125,7 +125,7 @@ sealed interface DictationPiece {
     data class Text(val text: String) : DictationPiece
     data class Command(val command: VoiceCommand) : DictationPiece
     /** A user mapping: [text] is inserted as typed in settings. */
-    data class Snippet(val text: String) : DictationPiece
+    data class Snippet(val text: String, val trailing: String = "") : DictationPiece
 }
 
 /**
@@ -138,6 +138,11 @@ object VoiceCommandParser {
     private class Token(val start: Int, val end: Int, val core: String, val leading: Boolean, val trailing: String)
 
     private const val SENTENCE_END = ".?!"
+    private const val MARKS = ".,;:!?"
+
+    /** Letters or digits, other than a short emoticon such as ":D" or "<3". */
+    private fun isWording(text: String): Boolean =
+        text.any { it.isLetterOrDigit() } && !(text.length <= 3 && text[0] in ":;=<")
 
     fun parse(text: String, language: VoiceCommandLanguage, destructive: Boolean): List<DictationPiece> {
         val tokens = tokenize(text)
@@ -175,8 +180,15 @@ object VoiceCommandParser {
             pending.append(text, copied, token.start)
             pending.toString().trim().takeIf { it.isNotEmpty() }?.let { pieces += DictationPiece.Text(it) }
             pending.clear()
-            pieces += accepted.second
             i += accepted.first
+            var piece = accepted.second
+            // Words typed by a mapping keep the sentence's punctuation; marks and emoticons replace it.
+            if (piece is DictationPiece.Snippet && isWording(piece.text)) {
+                var trailing = tokens[i - 1].trailing
+                if (piece.text.last() in MARKS) trailing = trailing.trimStart { it == '.' || it == piece.text.last() }
+                piece = piece.copy(trailing = trailing)
+            }
+            pieces += piece
             copied = tokens[i - 1].end
             afterCommand = i
         }

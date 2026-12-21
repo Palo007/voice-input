@@ -49,6 +49,8 @@ object DictationFormatter {
         } else listOf(DictationPiece.Text(text.trim()))
 
         val out = StringBuilder()
+        // Where own-mapping text sits in [out]: it is inserted as typed, so no later rule changes it.
+        val typed = mutableListOf<IntRange>()
         var attach = Attach.None
         var nextCase = Case.Keep
         var afterCommand = false
@@ -74,9 +76,14 @@ object DictationFormatter {
                         if (out.isNotEmpty() && out.last() != '\n' && !out.last().isWhitespace()) out.append(' ')
                     } else {
                         trimTrailingSpaces(out)
-                        if (out.isEmpty() && attach == Attach.None) attach = Attach.Punctuation
+                        if (out.isEmpty()) {
+                            if (attach == Attach.None) attach = Attach.Punctuation
+                        } else if (out.last() in RECOGNIZER_PUNCTUATION && typed.none { out.lastIndex in it }) {
+                            out.setLength(out.length - 1)
+                        }
                     }
-                    out.append(piece.text)
+                    typed += out.length until out.length + piece.text.length
+                    out.append(piece.text).append(piece.trailing)
                     afterCommand = !word
                     nextCase = Case.Keep
                 }
@@ -116,6 +123,9 @@ object DictationFormatter {
                     }
                 }
             }
+            // Deleting commands only shorten the text: drop what they removed.
+            typed.removeAll { it.first >= out.length }
+            for (i in typed.indices) typed[i] = typed[i].first..minOf(typed[i].last, out.lastIndex)
         }
 
         var deleteBefore = 0
@@ -141,11 +151,13 @@ object DictationFormatter {
             val previous = context.trimEnd { it.isWhitespace() && it != '\n' }
             val sentenceStart = previous.isEmpty() || previous.last() in SENTENCE_END || previous.last() == '\n'
             // A capital after text that continues a sentence is kept: it may be a name.
-            if (sentenceStart && field.capitalization == FieldCapitalization.Sentences) result = applyCase(result, Case.Upper)
+            val first = result.indexOfFirst { it.isLetterOrDigit() }
+            if (sentenceStart && field.capitalization == FieldCapitalization.Sentences &&
+                typed.none { first in it }) result = applyCase(result, Case.Upper)
         }
         result = when (field.capitalization) {
-            FieldCapitalization.Characters -> result.uppercase(Locale.ROOT)
-            FieldCapitalization.Words -> capitalizeWords(result)
+            FieldCapitalization.Characters -> uppercaseExcept(result, typed)
+            FieldCapitalization.Words -> capitalizeWords(result, typed)
             else -> result
         }
         return FormattedInsertion(result, deleteBefore)
@@ -170,10 +182,21 @@ object DictationFormatter {
         var end = out.length
         while (end > 0 && out[end - 1] in SENTENCE_END) end--
         var cut = end
-        while (cut > 0 && out[cut - 1] !in SENTENCE_END && out[cut - 1] != '\n') cut--
+        // A dot inside an address or a number ("example.com", "1.5") does not end a sentence.
+        while (cut > 0 && out[cut - 1] != '\n' && !(cut < end && endsSentence(out, cut))) cut--
         out.setLength(cut)
         trimTrailingSpaces(out)
     }
+
+    /** A sentence mark, possibly inside closing quotes or brackets, then whitespace at [at]. */
+    private fun endsSentence(text: CharSequence, at: Int): Boolean {
+        if (!text[at].isWhitespace()) return false
+        var mark = at - 1
+        while (mark >= 0 && text[mark] in CLOSERS) mark--
+        return mark >= 0 && text[mark] in SENTENCE_END
+    }
+
+    private const val CLOSERS = "\"'\u2019\u201C\u201D)]"
 
     /**
      * Upper: capitalize a first word that has no capitals ("iPhone" is kept).
@@ -198,11 +221,23 @@ object DictationFormatter {
 
     private const val WORD_JOINERS = "'\u2019\u02BC-"
 
-    private fun capitalizeWords(text: String): String {
+    /** [keep] holds ordered, non-overlapping ranges of [text] that stay as they are. */
+    private fun uppercaseExcept(text: String, keep: List<IntRange>): String {
+        val out = StringBuilder(text.length)
+        var copied = 0
+        for (range in keep) {
+            out.append(text.substring(copied, range.first).uppercase(Locale.ROOT))
+            out.append(text, range.first, range.last + 1)
+            copied = range.last + 1
+        }
+        return out.append(text.substring(copied).uppercase(Locale.ROOT)).toString()
+    }
+
+    private fun capitalizeWords(text: String, keep: List<IntRange>): String {
         val out = StringBuilder(text.length)
         var start = true
-        for (c in text) {
-            out.append(if (start && c.isLetter()) c.titlecaseChar() else c)
+        for ((i, c) in text.withIndex()) {
+            out.append(if (start && c.isLetter() && keep.none { i in it }) c.titlecaseChar() else c)
             start = c.isWhitespace()
         }
         return out.toString()
