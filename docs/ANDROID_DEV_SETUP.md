@@ -119,6 +119,7 @@ APK: `app/build/outputs/apk/dev/debug/`. A cold native build (llama.cpp, ggml, ~
 `gradle/gradle-daemon-jvm.properties` is overwritten with `toolchainVersion=17`, because the JBR 21 that the repo pins fails with "Unpacked JDK archive does not contain a Java home" and system JDK 21 can't start. The original is saved at `/root/gradle-daemon-jvm.properties.orig`. When committing, stage files explicitly; never `git add -A`. The app itself targets Java 1.8, so JDK 17 compiles it fine.
 
 ### Other notes
+- Release APK: `/root/build-voice-input.sh ':app:assembleDevRelease -Pandroid.enableResourceOptimizations=false'`. Without the option the resource optimisation step writes nothing with the replaced `aapt2`, and the APK has no manifest although the build succeeds. Check it with `aapt2 dump badging` and `apksigner verify`.
 - Transient `dl.google.com: Try again` DNS failures happen on the first dependency download. Just rerun.
 - Signing: local builds use `~/.android/debug.keystore`, created by the first build. **Keep this file.** Updates over ADB only work if it stays the same. Use the `dev` flavor (app id suffix `.dev`) so it installs next to the release app.
 - The phone blocks the first `adb install` (`INSTALL_FAILED_USER_RESTRICTED`). The user installs the first APK by hand (copy to `/sdcard/Download`); later same-signature updates go through `adb install -r`.
