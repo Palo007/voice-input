@@ -64,6 +64,36 @@ class DictationFormatterTest {
         Case("question mark after field space", "Question mark.", "?", TEXT, before = "Really. ", deleteBefore = 2),
         Case("new line removes spaces before", "New line. Next.", "\nNext.", MULTILINE, before = "Hello. ", deleteBefore = 1),
         Case("partial does not delete field text", "Comma and more", ", and more", TEXT, before = "Hello.", final = false),
+        // Numbers that cannot be written as digits, and decimal commas.
+        Case("sk half stays text", "dve celé päť", "dve celé päť", DECIMAL, language = "sk"),
+        Case("sk hundreds stay text", "päťsto dva", "päťsto dva", NUMBER, language = "sk"),
+        Case("compound stays text", "twenty-five", "twenty-five", DECIMAL),
+        Case("digit and compound stay text", "one twenty-five", "one twenty-five", NUMBER),
+        Case("phone compound stays text", "nine hundred", "nine hundred", PHONE),
+        Case("digits with a multiplier stay text", "3 million", "3 million", NUMBER),
+        Case("spoken point between digits stays text", "2 point 5", "2 point 5", DECIMAL),
+        Case("phone star", "star", "*", PHONE),
+        Case("sk decimal comma", "3,5", "3.5", DECIMAL, language = "sk"),
+        Case("en decimal comma", "3,5", "3.5", DECIMAL),
+        Case("en thousands and decimals", "1,234.5", "1234.5", DECIMAL),
+        Case("en thousands", "1,234", "1234", DECIMAL),
+        // A search in an address bar.
+        Case("url search", "Weather in Bratislava.", "Weather in Bratislava", URL),
+        Case("url search with a dot", "node.js tutorial", "node.js tutorial", URL),
+        Case("url search with a slash", "24/7 pharmacy", "24/7 pharmacy", URL),
+        Case("url spoken address", "my site dot com", "mysite.com", URL),
+        // Names after a comma.
+        Case("comma keeps a name", "Yes comma John is here.", "Yes, John is here.", TEXT),
+        Case("sk comma keeps a name", "Ahoj čiarka Peter", "Ahoj, Peter", TEXT, language = "sk"),
+        Case("comma after a break keeps a name", "Hello. Comma John is here.", "Hello, John is here.", TEXT),
+        // What "delete that" takes for a sentence.
+        Case("sk date is no sentence end", "Stretneme sa 5. mája. Vymaž to.", "", MULTILINE, language = "sk"),
+        Case("sk abbreviation is no sentence end", "Kúp veci, napr. mlieko. Vymaž to.", "", MULTILINE, language = "sk"),
+        Case("mixed-case word starts a sentence", "Hello. iPhone works. Delete that.", "Hello.", MULTILINE),
+        Case("delete that after new line leaves the field", "New line. Delete that.", "", MULTILINE,
+            before = "Hi. Good morning.", previous = " Good morning."),
+        Case("delete that after a comma leaves the field", "Comma and more. Delete that.", "", TEXT, before = "Hello."),
+        Case("delete that removes the line break first", "First line. New line. Delete that.", "First line.", MULTILINE),
         // Capitalization from the field.
         Case("continuing a sentence keeps a possible name", "John will come.", "John will come.", TEXT, before = "I think "),
         Case("sentence start keeps inner capitals", "iPhone is here.", "iPhone is here.", TEXT),
@@ -91,6 +121,8 @@ class DictationFormatterTest {
         Case("password unchanged", "Hunter comma two.", "Hunter comma two.", PASSWORD),
         // Delete that and undo dictation.
         Case("delete that removes last sentence", "Hello there. How are you? Delete that.", "Hello there.", TEXT),
+        Case("delete that after a quoted sentence", "He said \"go now.\" Bye. Delete that.", "He said \"go now.\"", TEXT),
+        Case("delete that keeps a dotted word whole", "See you. Open example.com today. Delete that.", "See you.", TEXT),
         Case("delete that then more text", "One. Two. Delete that. Three.", "One. Three.", TEXT),
         Case("undo dictation clears the dictation", "Hello there. Undo dictation.", "", TEXT),
         Case("delete that inside a sentence is text", "Please delete that file.", "Please delete that file.", TEXT),
@@ -156,7 +188,7 @@ class DictationFormatterTest {
         val pieces = VoiceCommandParser.parse("Hello, comma, world. New line.", VoiceCommandPhrases.forLanguage("en"), destructive = false)
         assertEquals(listOf(
             DictationPiece.Text("Hello,"), DictationPiece.Command(VoiceCommand.Comma),
-            DictationPiece.Text("world."), DictationPiece.Command(VoiceCommand.NewLine)
+            DictationPiece.Text("world."), DictationPiece.Command(VoiceCommand.NewLine, endsSentence = true)
         ), pieces)
     }
 
@@ -167,5 +199,62 @@ class DictationFormatterTest {
                 assertTrue("$language $command", phrases.phrases[command].orEmpty().isNotEmpty())
             }
         }
+    }
+
+    @Test fun mappingsRoundTripAndIgnoreJunk() {
+        val mappings = VoiceCommandMappings(
+            overrides = mapOf(("en" to "comma") to "Koma!, comma", ("sk" to "bodka") to "  "),
+            snippets = mapOf(("en" to 0) to ("smiley\t" to ":)"), ("en" to 1) to ("" to "")))
+        val stored = mappings.serialize()
+        assertEquals("R\ten\tcomma\tKoma!, comma\nS\ten\t0\tsmiley \t:)", stored)
+        assertEquals(VoiceCommandMappings(
+            overrides = mapOf(("en" to "comma") to "Koma!, comma"),
+            snippets = mapOf(("en" to 0) to ("smiley " to ":)"))), VoiceCommandMappings.parse(stored))
+        assertTrue(VoiceCommandMappings.parse("S\ten\t7\tx\ty\nnonsense\nR\ten").isEmpty())
+    }
+
+    @Test fun replacedPhrasesAndOwnMappingsFollowTheLanguage() {
+        val mappings = VoiceCommandMappings(
+            overrides = mapOf(("en" to "comma") to "koma", ("en" to "new line") to "next line, enter",
+                ("sk" to "bodka") to "stop"),
+            snippets = mapOf(("en" to 0) to ("Smiley" to ":)"), ("en" to 1) to ("my mail" to "me@example.com"), ("en" to 2) to ("semi" to ";"),
+                ("sk" to 0) to ("podpis" to "S pozdravom")))
+        val field = FieldProfile.from(MULTILINE, 0)
+        val options = VoiceCommandOptions(enabled = true, mappings = mappings)
+        fun say(text: String, language: String) = DictationFormatter.format(text, "", field, options, language, final = true).text
+        // The replaced English "comma" is plain text now; its replacement and other built-ins work.
+        assertEquals("Hello comma world, ok\nBye.", say("Hello comma world koma ok next line bye period", "en"))
+        assertEquals("Hi\nThere", say("Hi enter there", "en"))
+        assertEquals("Thanks :) Write me@example.com", say("Thanks smiley. Write my mail", "en"))
+        assertEquals("Say smiley", say("Say literal smiley", "en"))
+        assertEquals("One; two", say("One semi, two", "en"))
+        // Slovak has its own replacements and mappings; English ones do not apply there.
+        assertEquals("Ahoj. Koma S pozdravom", say("Ahoj stop koma podpis", "sk"))
+        assertEquals("Ahoj bodka", say("Ahoj bodka", "sk"))
+    }
+
+    @Test fun ownMappingsAreTypedAsConfigured() {
+        val options = VoiceCommandOptions(enabled = true, destructive = true, mappings = VoiceCommandMappings(
+            snippets = mapOf(("en" to 0) to ("my mail" to "me@example.com"), ("en" to 1) to ("semi" to ";"),
+                ("en" to 2) to ("grin" to ":D"))))
+        val abbreviation = VoiceCommandOptions(enabled = true, mappings = VoiceCommandMappings(
+            snippets = mapOf(("en" to 0) to ("and so on" to "etc."))))
+        assertEquals("Milk, etc.? Yes", DictationFormatter.format("Milk, and so on? Yes", "",
+            FieldProfile.from(MULTILINE, 0), abbreviation, "en", final = true).text)
+        fun say(text: String, inputType: Int = MULTILINE) = DictationFormatter.format(
+            text, "", FieldProfile.from(inputType, 0), options, "en", final = true).text
+        // No field capitalization changes mapped text.
+        assertEquals("me@example.com is mine", say("My mail is mine"))
+        assertEquals("Write me@example.com Now", say("write my mail now", WORDS))
+        assertEquals("WRITE me@example.com NOW", say("write my mail now", CAPS))
+        // A mark mapping replaces the recognizer's mark.
+        assertEquals("First; second", say("First, semi, second"))
+        // Mapped words keep the sentence's punctuation; emoticons drop it.
+        assertEquals("Is this me@example.com? Thanks", say("Is this my mail? Thanks"))
+        assertEquals("Write to me@example.com, please", say("Write to my mail, please"))
+        assertEquals("Write me@example.com.", say("Write my mail period"))
+        assertEquals("Nice :D Bye", say("Nice grin. Bye"))
+        // Text deleted by a command no longer protects what comes after it.
+        assertEquals("Hello", say("My mail. Delete that. hello"))
     }
 }

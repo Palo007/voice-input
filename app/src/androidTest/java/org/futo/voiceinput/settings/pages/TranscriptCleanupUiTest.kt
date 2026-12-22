@@ -21,8 +21,6 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.futo.voiceinput.harper.HarperCleanupResult
-import org.futo.voiceinput.harper.HarperTranscriptCleaner
 import org.futo.voiceinput.settings.*
 import org.futo.voiceinput.theme.ThemeOption
 import org.futo.voiceinput.theme.UixThemeWrapper
@@ -43,8 +41,6 @@ class TranscriptCleanupUiTest {
         saved = compose.activity.dataStore.data.first()
         compose.activity.dataStore.edit {
             it[SPEECH_BACKEND.key] = "orukeet"
-            it[HARPER_ENABLED.key] = false
-            it[HARPER_EXPLICIT_ENGLISH.key] = false
             it[S1_MINI_ENABLED.key] = false
             it[S1_MINI_SKIP_SHORT_TRANSCRIPTS.key] = false
             it[S1_MINI_STYLING.key] = S1MiniStyling.SemiFormal.id
@@ -72,35 +68,8 @@ class TranscriptCleanupUiTest {
         compose.waitForIdle()
     }
 
-    @Test fun languageConfirmationIsContextualAndSavedAcrossModelChanges() {
-        show()
-        compose.onNodeWithText("Basic text cleanup").assertIsOff().performClick()
-        awaitToggle("Basic text cleanup", true)
-        compose.onNodeWithText("I dictate in English").performClick()
-        awaitToggle("I dictate in English", true)
-        runBlocking { assertEquals(true, compose.activity.getSetting(HARPER_EXPLICIT_ENGLISH)) }
-        runBlocking { compose.activity.setSetting(SPEECH_BACKEND, "moonshine") }
-        awaitText("Your selected model is set to English.")
-        compose.onNodeWithText("I dictate in English").assertDoesNotExist()
-        compose.onNodeWithText("Your selected model is set to English.", substring = true).assertIsDisplayed()
-        runBlocking {
-            compose.activity.setSetting(COHERE_LANGUAGE, "es")
-            compose.activity.setSetting(SPEECH_BACKEND, "cohere")
-        }
-        awaitText("Your selected language is not English.")
-        compose.onNodeWithText("Your selected language is not English.", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("I dictate in English").assertDoesNotExist()
-        runBlocking { compose.activity.setSetting(SPEECH_BACKEND, "orukeet") }
-        awaitToggle("I dictate in English", true)
-        compose.onNodeWithText("I dictate in English").assertIsOn()
-    }
-
     @Test fun detailsAndRewritePreferencesAreDiscoverableWithoutDownloading() {
         show()
-        compose.onNodeWithText("Keeps spelling", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("What changes?").performScrollTo().performClick()
-        compose.onNodeWithText("Keeps spelling", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("What changes?").performScrollTo().performClick()
         compose.onNodeWithText("Rewrite preferences").performScrollTo().performClick()
         compose.onNodeWithText("Formal", substring = false).performScrollTo().performClick()
         compose.waitUntil(5_000) {
@@ -125,25 +94,6 @@ class TranscriptCleanupUiTest {
         }
     }
 
-    @Test fun combinedOrderAppearsOnlyWhenBothOptionsAreEnabled() {
-        runBlocking {
-            compose.activity.setSetting(HARPER_ENABLED, true)
-            compose.activity.setSetting(S1_MINI_ENABLED, true)
-        }
-        show()
-        compose.onNodeWithText("For eligible English text", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("AI rewrite", substring = false).performScrollTo().performClick()
-        awaitToggle("AI rewrite", false)
-        compose.onNodeWithText("For eligible English text", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Basic text cleanup", substring = false).performScrollTo().assertIsOn()
-    }
-
-    @Test fun exampleShowsActualNativeCleanup() {
-        val result = HarperTranscriptCleaner.clean("i  am here .", "", enabled = true, english = true)
-        assertEquals(HarperCleanupResult.APPLIED, result.outcome)
-        assertEquals("I am here.", result.text)
-    }
-
     private fun capture(name: String) {
         compose.waitForIdle()
         File(compose.activity.filesDir, "cleanup-$name.png").outputStream().use {
@@ -153,24 +103,18 @@ class TranscriptCleanupUiTest {
 
     @Test fun darkOverviewScreenshot() {
         show()
-        compose.onNodeWithText("Basic text cleanup").assertIsDisplayed()
-        capture("dark-basic")
         compose.onNodeWithText("Rewrite preferences").performScrollTo().assertIsDisplayed()
         capture("dark-rewrite")
     }
 
     @Test fun lightOverviewScreenshot() {
         show(theme = ClassicMaterialLight, width = 480)
-        compose.onNodeWithText("Basic text cleanup").assertIsDisplayed()
+        compose.onNodeWithText("AI rewrite", substring = false).assertIsDisplayed()
         capture("light-overview")
     }
 
     @Test fun narrowLargeTextKeepsControlsAndDetailsAccessible() {
         show(width = 320, fontScale = 1.6f)
-        compose.onNodeWithText("Basic text cleanup").assertIsDisplayed()
-        capture("large-text-basic")
-        compose.onNodeWithText("I dictate in English").performScrollTo().performClick()
-        awaitToggle("I dictate in English", true)
         compose.onNodeWithText("AI rewrite", substring = false).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Rewrite preferences").performScrollTo().assertIsDisplayed()
         capture("large-text-rewrite")
@@ -187,10 +131,6 @@ class TranscriptCleanupUiTest {
             compose.onAllNodes(hasText(title) and SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, state))
                 .fetchSemanticsNodes().isNotEmpty()
         }
-    }
-
-    private fun awaitText(text: String) {
-        compose.waitUntil(5_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun textAndDownloadActionMeetContrastInBothThemes() {

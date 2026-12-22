@@ -35,14 +35,10 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleCoroutineScope
 import androidx.lifecycle.lifecycleScope
-import org.futo.voiceinput.migration.scheduleModelMigrationJob
-import org.futo.voiceinput.parakeet.parakeetModelDownloadIntent
-import org.futo.voiceinput.moonshine.moonshineModelDownloadIntent
 import org.futo.voiceinput.downloader.recognitionModelDownloadIntent
 import org.futo.voiceinput.recognition.RecognitionModel
 import org.futo.voiceinput.settings.UNOBTRUSIVE_RECOGNIZER
@@ -53,25 +49,15 @@ import org.futo.voiceinput.updates.scheduleUpdateCheckingJob
 
 internal data class RecognitionActivityResult(
     val resultCode: Int,
-    val transcripts: List<String> = emptyList(),
-    val detectedLanguage: String? = null
+    val transcripts: List<String> = emptyList()
 )
 
-internal fun successfulRecognitionActivityResult(
-    transcript: String,
-    detectedLanguage: String?
-): RecognitionActivityResult {
-    require(transcript.isNotBlank())
-    return RecognitionActivityResult(
-        resultCode = RESULT_OK,
-        transcripts = listOf(transcript),
-        detectedLanguage = detectedLanguage
-    )
-}
+/** Blank when cleanup removed everything (only "um" was said): there is no text to return. */
+internal fun recognitionActivityResult(transcript: String) =
+    if (transcript.isBlank()) canceledRecognitionActivityResult()
+    else RecognitionActivityResult(RESULT_OK, listOf(transcript))
 
 internal fun canceledRecognitionActivityResult() = RecognitionActivityResult(RESULT_CANCELED)
-
-const val EXTRA_DETECTED_LANGUAGE = "org.futo.voiceinput.extra.DETECTED_LANGUAGE"
 
 @Composable
 fun RecognizeWindow(forceNoUnpaidNotice: Boolean = false, allowClick: Boolean = false, onClose: (() -> Unit)?, onPauseVAD: (Boolean) -> Unit = { }, onFinish: () -> Unit = { }, content: @Composable ColumnScope.() -> Unit) {
@@ -134,29 +120,6 @@ fun RecognizeWindow(forceNoUnpaidNotice: Boolean = false, allowClick: Boolean = 
     }
 }
 
-@Preview
-@Composable
-fun RecognizeLoadingPreview() {
-    RecognizeWindow(onClose = { }) {
-        RecognizeLoadingCircle()
-    }
-}
-
-@Preview
-@Composable
-fun PreviewRecognizeViewLoaded() {
-    RecognizeWindow(onClose = { }) {
-        InnerRecognize()
-    }
-}
-@Preview
-@Composable
-fun PreviewRecognizeViewNoMic() {
-    RecognizeWindow(onClose = { }) {
-        RecognizeMicError(openSettings = { })
-    }
-}
-
 class RecognizeActivity : ComponentActivity() {
     private val recognizer = object : RecognizerView() {
         override val liveBenchmarkSession get() = org.futo.voiceinput.benchmark.LiveBenchmark.forEntry(
@@ -168,6 +131,8 @@ class RecognizeActivity : ComponentActivity() {
         override val lifecycleScope: LifecycleCoroutineScope
             get() = this@RecognizeActivity.lifecycleScope
 
+        override val hostVisible: Boolean get() = !stopped
+
         override fun setContent(content: @Composable () -> Unit) {
             this@RecognizeActivity.setContent { content() }
         }
@@ -176,8 +141,8 @@ class RecognizeActivity : ComponentActivity() {
             this@RecognizeActivity.onCancel()
         }
 
-        override fun sendResult(result: String, detectedLanguage: String?): Boolean {
-            return this@RecognizeActivity.sendResult(result, detectedLanguage)
+        override fun sendResult(result: String): Boolean {
+            return this@RecognizeActivity.sendResult(result)
         }
 
         override fun sendPartialResult(result: String): Boolean {
@@ -188,24 +153,12 @@ class RecognizeActivity : ComponentActivity() {
             this@RecognizeActivity.requestPermission()
         }
 
-        override fun requestParakeetModelDownload() {
-            this@RecognizeActivity.requestParakeetModelDownload()
-        }
-
         override fun requestRecognitionModelDownload(model: RecognitionModel) {
             this@RecognizeActivity.requestRecognitionModelDownload(model)
         }
 
-        override fun requestMoonshineModelDownload() {
-            this@RecognizeActivity.requestMoonshineModelDownload()
-        }
-
         override fun requestWhisperModelDownload(models: List<ModelData>) {
             this@RecognizeActivity.requestWhisperModelDownload(models)
-        }
-
-        override fun decodingStarted() {
-            
         }
 
         @Composable
@@ -224,8 +177,6 @@ class RecognizeActivity : ComponentActivity() {
         recognizer.reset()
         recognizer.init()
         scheduleUpdateCheckingJob(applicationContext)
-        scheduleModelMigrationJob(applicationContext)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         deferGetSetting(UNOBTRUSIVE_RECOGNIZER) { unobtrusive ->
             if (unobtrusive) {
                 // Keep focus and result delivery unchanged; only move the dialog and remove dimming.
@@ -236,6 +187,21 @@ class RecognizeActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private var stopped = false
+
+    override fun onStart() {
+        super.onStart()
+        stopped = false
+    }
+
+    /** Leaving the popup ends the dictation and returns its text. Back finishes the activity and cancels it. */
+    override fun onStop() {
+        super.onStop()
+        if (isChangingConfigurations || isFinishing) return
+        stopped = true
+        recognizer.finishRecognizerIfRecording()
     }
 
     override fun onDestroy() {
@@ -263,24 +229,16 @@ class RecognizeActivity : ComponentActivity() {
             onCancel()
         }
     }
-    private fun requestParakeetModelDownload() {
-        modelDownload.launch(parakeetModelDownloadIntent())
-    }
-
     private fun requestRecognitionModelDownload(model: RecognitionModel) {
         modelDownload.launch(recognitionModelDownloadIntent(model))
-    }
-
-    private fun requestMoonshineModelDownload() {
-        modelDownload.launch(moonshineModelDownloadIntent())
     }
 
     private fun requestWhisperModelDownload(models: List<ModelData>) {
         modelDownload.launch(modelDownloadIntent(models))
     }
 
-    private fun sendResult(result: String, detectedLanguage: String?): Boolean {
-        finishWith(successfulRecognitionActivityResult(result, detectedLanguage))
+    private fun sendResult(result: String): Boolean {
+        finishWith(recognitionActivityResult(result))
         return true
     }
 
@@ -288,7 +246,6 @@ class RecognizeActivity : ComponentActivity() {
         val returnIntent = result.transcripts.takeIf { it.isNotEmpty() }?.let { transcripts ->
             Intent().apply {
                 putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS, ArrayList(transcripts))
-                result.detectedLanguage?.let { putExtra(EXTRA_DETECTED_LANGUAGE, it) }
             }
         }
         setResult(result.resultCode, returnIntent)

@@ -13,9 +13,9 @@ class RecognitionUiStateTest {
             .processing("Late processing")
             .cleaning("Late cleanup")
         assertEquals(RecognitionUiState(), ended)
-        val next = ended.start("Moonshine").recording()
+        val next = ended.start("Nemotron").recording()
         assertEquals("", next.partialText)
-        assertEquals("Moonshine", next.modelName)
+        assertEquals("Nemotron", next.modelName)
         assertTrue(next.bars.isEmpty())
     }
 

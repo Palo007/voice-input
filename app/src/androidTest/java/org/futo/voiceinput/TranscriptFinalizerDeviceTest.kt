@@ -20,11 +20,9 @@ class TranscriptFinalizerDeviceTest {
         }
         val enabled = base.getSetting(S1_MINI_ENABLED)
         val captureEnabled = base.getSetting(S1_MINI_TRANSCRIPT_DIAGNOSTICS)
-        val harper = base.getSetting(HARPER_ENABLED)
         try {
             base.setSetting(S1_MINI_ENABLED, true)
             base.setSetting(S1_MINI_TRANSCRIPT_DIAGNOSTICS, true)
-            base.setSetting(HARPER_ENABLED, false)
             val result = TranscriptFinalizer.clean(context, "Prepared text", SpeechBackendType.Phonon,
                 "en", null, "", null)
             assertEquals("Prepared text", result.text)
@@ -32,7 +30,6 @@ class TranscriptFinalizerDeviceTest {
         } finally {
             base.setSetting(S1_MINI_ENABLED, enabled)
             base.setSetting(S1_MINI_TRANSCRIPT_DIAGNOSTICS, captureEnabled)
-            base.setSetting(HARPER_ENABLED, harper)
             directory.deleteRecursively()
         }
     }
@@ -54,29 +51,6 @@ class TranscriptFinalizerDeviceTest {
         } finally {
             base.setSetting(S1_MINI_ENABLED, enabled)
             directory.deleteRecursively()
-        }
-    }
-
-    @Test fun sharedEntryUsesCurrentCleanupPreferencesAndDetectedLanguage() = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val s1 = context.getSetting(S1_MINI_ENABLED)
-        val harper = context.getSetting(HARPER_ENABLED)
-        try {
-            context.setSetting(S1_MINI_ENABLED, false)
-            context.setSetting(HARPER_ENABLED, true)
-            val cleaned = TranscriptFinalizer.clean(context, "i  am here .", SpeechBackendType.Phonon,
-                "en", null, "", null)
-            assertEquals("I am here.", cleaned.text)
-            val nonEnglish = TranscriptFinalizer.clean(context, "bonjour john", SpeechBackendType.Phonon,
-                "fr", null, "john => Jon", null)
-            assertEquals("bonjour Jon", nonEnglish.text)
-            context.setSetting(HARPER_ENABLED, false)
-            val disabled = TranscriptFinalizer.clean(context, "i  am here .", SpeechBackendType.Phonon,
-                "en", null, "", null)
-            assertEquals("i  am here .", disabled.text)
-        } finally {
-            context.setSetting(S1_MINI_ENABLED, s1)
-            context.setSetting(HARPER_ENABLED, harper)
         }
     }
 }

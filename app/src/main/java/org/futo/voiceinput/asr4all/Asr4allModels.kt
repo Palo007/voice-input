@@ -47,6 +47,7 @@ object Asr4allModels {
                 "m" -> PerformanceClass.BALANCED
                 else -> PerformanceClass.DEMANDING
             },
+            infoUrl = repository,
             artifacts = listOf(
                 artifact("asr_encoder.pte", pteBytes, pteHash),
                 artifact("metadata.json", metadataBytes, metadataHash)

@@ -2,7 +2,6 @@ package org.futo.voiceinput.settings
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.decodeFromString
 import org.futo.voiceinput.diagnostics.AppDiagnostics
@@ -26,7 +25,7 @@ class HistoryDiagnosticsTest {
         val context = compose.activity
         runBlocking {
             val failure = runCatching {
-                context.retranscribeAudio("0-00000000-0000-0000-0000-000000000000", context.lifecycleScope)
+                context.retranscribeAudio("0-00000000-0000-0000-0000-000000000000")
             }.exceptionOrNull()
             assertNotNull(failure)
             val file = AppDiagnostics.export(context, "", "")

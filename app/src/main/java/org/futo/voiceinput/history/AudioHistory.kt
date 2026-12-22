@@ -7,7 +7,6 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.os.SystemClock
-import androidx.lifecycle.LifecycleCoroutineScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -25,9 +24,12 @@ import org.futo.voiceinput.diagnostics.DiagnosticMetric
 import org.futo.voiceinput.diagnostics.DiagnosticConfiguration
 import org.futo.voiceinput.modelNeedsDownloading
 import org.futo.voiceinput.selectedWhisperModelsForCurrentSettings
+import org.futo.voiceinput.recognition.DictationLanguage
+import org.futo.voiceinput.recognition.LanguageRouting
 import org.futo.voiceinput.recognition.RecognitionModelLifecycle
 import org.futo.voiceinput.recognition.RecognitionModelSelection
 import org.futo.voiceinput.recognition.RecognitionRuntimeCallbacks
+import org.futo.voiceinput.recognition.savedRecognitionModelSelection
 import org.futo.voiceinput.settings.*
 import java.io.File
 
@@ -37,12 +39,28 @@ suspend fun Context.purgeAudioHistory() = withContext(Dispatchers.IO) {
     audioHistory().purge(getSetting(AUDIO_HISTORY_RETENTION_HOURS))
 }
 
-/** Uses the current recognition model and cleanup settings, without opening the microphone. */
-suspend fun Context.retranscribeAudio(id: String, scope: LifecycleCoroutineScope): String =
+private fun Context.historyModelLifecycle() =
+    RecognitionModelLifecycle.create(filesDir, BuildConfig.BUNDLE_PARAKEET_MODEL)
+
+/** Language routing as in dictation: the setting is on and the Slovak model is installed. */
+suspend fun Context.historyRoutingActive(): Boolean = withContext(Dispatchers.IO) {
+    getSetting(ROUTE_BY_LANGUAGE) && runCatching {
+        historyModelLifecycle().readiness(
+            RecognitionModelSelection(runtimeId = LanguageRouting.SLOVAK_RUNTIME))?.isReady == true
+    }.getOrDefault(false)
+}
+
+/**
+ * Uses the current recognition model and cleanup settings, without opening the microphone.
+ * [language] is the SK | EN choice for this attempt; it matters only while routing is active.
+ */
+suspend fun Context.retranscribeAudio(id: String, language: DictationLanguage? = null): String =
     withContext(Dispatchers.IO) {
-        val selection = RecognitionModelSelection(getSetting(SPEECH_BACKEND),
-            getSetting(MOONSHINE_MODEL_VARIANT), getSetting(NEMOTRON_PROFILE), getSetting(org.futo.voiceinput.settings.ASR4ALL_VARIANT))
-        val lifecycle = RecognitionModelLifecycle.create(filesDir, BuildConfig.BUNDLE_PARAKEET_MODEL)
+        val routing = historyRoutingActive()
+        val saved = savedRecognitionModelSelection()
+        val runtime = LanguageRouting.routeRuntime(saved.runtimeId, routing, language)
+        val selection = if (runtime == saved.runtimeId) saved else RecognitionModelSelection(runtimeId = runtime)
+        val lifecycle = historyModelLifecycle()
         val readiness = lifecycle.readiness(selection)
         val report = AppDiagnostics.session(readiness?.model?.id ?: selection.runtimeId)
         report?.event(DiagnosticEvent.SESSION_STARTED, mapOf(DiagnosticMetric.RETRANSCRIPTION to 1L))
@@ -50,7 +68,12 @@ suspend fun Context.retranscribeAudio(id: String, scope: LifecycleCoroutineScope
         var operation = 14L
         try {
             val store = audioHistory()
-            store.purge(getSetting(AUDIO_HISTORY_RETENTION_HOURS))
+            val retentionHours = getSetting(AUDIO_HISTORY_RETENTION_HOURS)
+            // A recording that cannot be expired must not block retranscribing another one.
+            runCatching { store.purge(retentionHours) }.onFailure {
+                report?.event(DiagnosticEvent.HISTORY_OPERATION_FAILED,
+                    mapOf(DiagnosticMetric.OPERATION to 14L), error = it)
+            }
             operation = 15L
             val result = store.retranscribe(id) { samples ->
                 check(readiness?.isReady != false) {
@@ -88,14 +111,16 @@ suspend fun Context.retranscribeAudio(id: String, scope: LifecycleCoroutineScope
                     if (raw.isBlank()) report?.event(DiagnosticEvent.NO_SPEECH)
                     check(raw.isNotBlank()) { "No speech was recognized. The audio is still saved." }
                     val finalized = TranscriptFinalizer.clean(this@retranscribeAudio, raw,
-                        selection.runtimeId.toSpeechBackendType(), backend.detectedLanguage, null,
+                        selection.runtimeId.toSpeechBackendType(), backend.detectedLanguage,
+                        LanguageRouting.cleanupLanguage(routing, language),
                         getSetting(PERSONAL_DICTIONARY), report)
-                    check(finalized.text.isNotBlank() || finalized.validEmpty) {
+                    // An empty result, even a deliberate one, must not replace the saved transcript.
+                    check(finalized.text.isNotBlank()) {
                         "No speech was recognized. The audio is still saved."
                     }
                     finalized.text
                 } finally {
-                    withContext(NonCancellable) { lifecycle.release(backend, scope) }
+                    withContext(NonCancellable) { lifecycle.release(backend) }
                 }
             }
             report?.end(DiagnosticEvent.RETRANSCRIPTION_FINISHED)

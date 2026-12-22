@@ -6,7 +6,6 @@ on:
       - "master"
       - "development"
       - "codex/combined-release"
-      - "codex/harper-english-beta"
     tags:
       - "v*"
   workflow_dispatch:
@@ -19,27 +18,11 @@ on:
         description: Build paired dev app and instrumentation APKs for physical-phone benchmarking
         type: boolean
         default: false
-      build_moonshine_candidate:
-        description: 'Also build the experimental #41 ARM64 runtime and debug APK'
-        type: boolean
-        default: false
-      run_s1_speculation_proof:
-        description: 'Also run the experimental #40 real-model CPU parity proof'
-        type: boolean
-        default: false
 
 permissions:
   contents: write
 
 jobs:
-  s1-speculation-proof:
-    if: github.event_name == 'workflow_dispatch' && inputs.run_s1_speculation_proof
-    uses: ./.github/workflows/s1-speculation-proof.yml
-
-  moonshine-candidate:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_moonshine_candidate
-    uses: ./.github/workflows/moonshine-runtime-candidate.yml
-
   build:
     name: Build APK
     runs-on: ubuntu-latest
@@ -89,17 +72,6 @@ jobs:
           sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
           yes | sdkmanager --licenses >/dev/null
 
-      - name: Set up pinned Rust toolchain
-        run: |
-          rustup toolchain install 1.98.1 --profile minimal
-          rustup target add --toolchain 1.98.1 aarch64-linux-android
-
-      - name: Verify Harper rules and bundle native licenses
-        run: |
-          python3 tools/harper_notices.py
-          cd app/src/main/rust/harper_android
-          cargo test --locked
-
       - name: Verify Phonon package and reference transcription
         run: |
           PHONON_TEST_ARCHIVE="$RUNNER_TEMP/phonon-weights.tar.gz"
@@ -142,7 +114,7 @@ jobs:
           WHISTLE_TEST_MODEL: ${{ runner.temp }}/whistle.cact
         run: |
           python3 -m unittest discover -s tools -p 'test_native_packaging.py'
-          ./gradlew --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8' -Ps1NgramSpeculation=false :app:testStandaloneReleaseUnitTest :app:lintStandaloneRelease :app:compileDevDebugAndroidTestKotlin :app:assembleStandaloneRelease --stacktrace
+          ./gradlew --max-workers=2 '-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8' :app:testStandaloneReleaseUnitTest :app:lintStandaloneRelease :app:compileDevDebugAndroidTestKotlin :app:assembleStandaloneRelease --stacktrace
           echo "APK_DIR=app/build/outputs/apk/standalone/release" >> "$GITHUB_ENV"
           echo "APK_NAME=futo-voice-input-moonshine" >> "$GITHUB_ENV"
 
@@ -161,8 +133,6 @@ jobs:
           test -n "$APK_PATH"
           APK_LISTING="$(unzip -Z1 "$APK_PATH")"
           printf '%s\n' "$APK_LISTING" | grep -Fx 'lib/arm64-v8a/libs1mini.so'
-          printf '%s\n' "$APK_LISTING" | grep -Fx 'lib/arm64-v8a/libharper.so'
-          printf '%s\n' "$APK_LISTING" | grep -Fx 'assets/HARPER-NOTICES.txt'
           printf '%s\n' "$APK_LISTING" | grep -Fx 'lib/arm64-v8a/libparakeet_redux.so'
           printf '%s\n' "$APK_LISTING" | grep -Fx 'assets/REDUX-NOTICES.txt'
           printf '%s\n' "$APK_LISTING" | grep -Fx 'lib/arm64-v8a/libphonon_jni.so'
@@ -188,13 +158,6 @@ jobs:
             exit 1
           fi
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK_PATH"
-          mkdir -p "$RUNNER_TEMP/moonshine-apk-validation/jni/arm64-v8a"
-          unzip -p "$APK_PATH" lib/arm64-v8a/libonnxruntime.so > "$RUNNER_TEMP/moonshine-apk-validation/jni/arm64-v8a/libonnxruntime.so"
-          unzip -p "$APK_PATH" lib/arm64-v8a/libmoonshine.so > "$RUNNER_TEMP/moonshine-apk-validation/jni/arm64-v8a/libmoonshine.so"
-          (cd "$RUNNER_TEMP/moonshine-apk-validation" && zip -q runtime.aar jni/arm64-v8a/*.so)
-          bash tools/test-moonshine-ort-validator.sh
-          bash tools/verify-moonshine-ort-candidate.sh "$RUNNER_TEMP/moonshine-apk-validation/runtime.aar" \
-            "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
 
       - name: Rename APK
         env:

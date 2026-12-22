@@ -18,7 +18,7 @@ Java_org_futo_voiceinput_redux_ReduxNative_load(JNIEnv* env, jobject, jstring pa
     return reinterpret_cast<jlong>(ctx);
 }
 
-extern "C" JNIEXPORT jstring JNICALL
+extern "C" JNIEXPORT jbyteArray JNICALL
 Java_org_futo_voiceinput_redux_ReduxNative_transcribe(JNIEnv* env, jobject, jlong handle, jfloatArray samples) {
     auto* ctx = reinterpret_cast<parakeet_ctx*>(handle);
     if (!ctx) { fail(env, "Parakeet Redux is not loaded"); return nullptr; }
@@ -28,15 +28,11 @@ Java_org_futo_voiceinput_redux_ReduxNative_transcribe(JNIEnv* env, jobject, jlon
         if (env->ExceptionCheck()) return nullptr;
         char* text = parakeet_capi_transcribe_pcm(ctx, pcm.data(), pcm.size(), 16000, 0);
         if (!text) { fail(env, parakeet_capi_last_error(ctx)); return nullptr; }
-        // JNI NewStringUTF uses modified UTF-8. Decode ordinary UTF-8 through Java
-        // so multilingual text, including supplementary characters, stays intact.
+        // JNI strings use a modified UTF-8, so Kotlin decodes the plain UTF-8 bytes.
         jbyteArray bytes = env->NewByteArray(static_cast<jsize>(strlen(text)));
-        if (!bytes) { parakeet_capi_free_string(text); return nullptr; }
-        env->SetByteArrayRegion(bytes, 0, env->GetArrayLength(bytes), reinterpret_cast<jbyte*>(text));
+        if (bytes) env->SetByteArrayRegion(bytes, 0, env->GetArrayLength(bytes), reinterpret_cast<jbyte*>(text));
         parakeet_capi_free_string(text);
-        jclass cls = env->FindClass("java/lang/String");
-        jmethodID constructor = env->GetMethodID(cls, "<init>", "([BLjava/lang/String;)V");
-        return static_cast<jstring>(env->NewObject(cls, constructor, bytes, env->NewStringUTF("UTF-8")));
+        return bytes;
     } catch (const std::exception& error) {
         fail(env, error.what()); return nullptr;
     }

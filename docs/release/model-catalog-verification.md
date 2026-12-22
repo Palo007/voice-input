@@ -36,14 +36,13 @@ Balanced acceptance on the recent phone is a useful partial within one second, t
 ## Manual regression checklist
 
 - Download confirmation, cellular warning, insufficient space, corruption, retention, inactive deletion, and manual update.
-- Moonshine, Whisper, IME, recognition activity, VAD, cancellation, personal vocabulary, and error handling.
+- Whisper, IME, recognition activity, VAD, cancellation, personal vocabulary, and error handling.
 - Model-card wording matches observed behavior: live versus final-only, buffered versus cache-aware, English versus multilingual.
 - Source and license notices are present for every downloadable model.
 - Review Light, Balanced, and Demanding only after both devices have measured memory and real-time-factor results; the labels remain advisory and never gate installation.
 
 ## Source and license notices
 
-- Moonshine English models: [Moonshine AI source and MIT license](https://github.com/moonshine-ai/moonshine/blob/main/LICENSE).
 - Nemotron English: [NVIDIA model source](https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b) and [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/).
 - Nemotron 3.5 multilingual: [NVIDIA model source](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b) and [OpenMDW 1.1](https://www.nvidia.com/en-us/agreements/enterprise-software/open-model-data-weight-license/).
 - Parakeet TDT: [NVIDIA model source](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

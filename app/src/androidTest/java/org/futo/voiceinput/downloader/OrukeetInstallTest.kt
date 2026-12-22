@@ -37,7 +37,7 @@ class OrukeetInstallTest {
                     compose.onAllNodesWithText("Download received. Installing model files:", substring = true).fetchSemanticsNodes().isNotEmpty()
                 }
                 scenario.onActivity { assertTrue(it.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0) }
-                compose.waitUntil(600000) { store.isInstalled(model) }
+                compose.waitUntil(600000) { store.isInstalled(model) && !packed.exists() }
                 assertTrue("All installed files must match the pinned hashes", store.isInstalled(model, verifyHashes = true))
                 assertFalse("Successful installation removes the saved archive", packed.exists())
             }

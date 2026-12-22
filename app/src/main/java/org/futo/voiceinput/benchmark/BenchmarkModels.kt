@@ -32,14 +32,14 @@ data class BenchmarkModel(val id: String, val name: String, val managed: Recogni
         .putExtra(EXTRA_PRESERVE_MODEL_SELECTION, true)
 
     fun identity(context: Context, language: String = "en"): Map<String, String> {
-        val model = managed?.let { RecognitionModelStore(context.filesDir).installedVersion(it) ?: it }
+        val model = managed
         return mapOf(
             "name" to name, "runtime" to (model?.runtimeId ?: "whisper_ggml"),
             "variant" to (model?.variantId ?: id), "version" to (model?.version ?: requireNotNull(whisper).ggml.digest),
             "artifacts" to (model?.artifacts?.joinToString { "${it.name}:${it.sha256}" } ?: requireNotNull(whisper).ggml.digest),
-            "language" to if (model?.runtimeId in setOf("parakeet", "orukeet", "parakeet_ultra", "parakeet_sk", "parakeet_redux", "whistle")) "auto (recording language $language)" else language,
+            "language" to if (model?.detectsLanguage == true) "auto (recording language $language)" else language,
             "decoding" to "runtime default; Whisper beam search 5, no glossary",
-            "runtimeVersions" to "Sherpa-ONNX ${BuildConfig.SHERPA_ONNX_VERSION}; Moonshine ${BuildConfig.MOONSHINE_RUNTIME_VERSION}; ExecuTorch 1.2.0; native runtime revision in app build"
+            "runtimeVersions" to "Sherpa-ONNX ${BuildConfig.SHERPA_ONNX_VERSION}; ExecuTorch 1.2.0; native runtime revision in app build"
         ) + if (model?.runtimeId == "whistle") mapOf(
             "timingNotice" to "Every Whistle pass includes worker startup and model loading; the model is not kept loaded between passes.",
             "memoryNotice" to "Sampled memory covers the app process and excludes the Whistle worker."

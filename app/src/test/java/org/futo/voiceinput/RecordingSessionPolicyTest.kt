@@ -19,8 +19,8 @@ class RecordingSessionPolicyTest {
 
     @Test
     fun recorderInitializationRetriesAreBounded() {
-        assertTrue(RecordingSessionPolicy.shouldRetryRecorderInitialization(32))
-        assertFalse(RecordingSessionPolicy.shouldRetryRecorderInitialization(33))
+        assertTrue(RecordingSessionPolicy.shouldRetryRecorderInitialization(1))
+        assertFalse(RecordingSessionPolicy.shouldRetryRecorderInitialization(2))
     }
 
     @Test
@@ -33,17 +33,17 @@ class RecordingSessionPolicyTest {
 
     @Test
     fun stopReasonsPreserveTheirBufferedTailPolicy() {
-        assertEquals(275L, RecordingSessionPolicy.tailDrainMs(StopReason.Manual, SpeechBackendType.Moonshine, 275L))
-        assertEquals(100L, RecordingSessionPolicy.tailDrainMs(StopReason.Vad, SpeechBackendType.Moonshine, 0L))
+        assertEquals(275L, RecordingSessionPolicy.tailDrainMs(StopReason.Manual, SpeechBackendType.Nemotron, 275L))
+        assertEquals(100L, RecordingSessionPolicy.tailDrainMs(StopReason.Vad, SpeechBackendType.Nemotron, 0L))
         assertEquals(300L, RecordingSessionPolicy.tailDrainMs(StopReason.Vad, SpeechBackendType.Parakeet, 0L))
-        assertEquals(100L, RecordingSessionPolicy.tailDrainMs(StopReason.DurationLimit, SpeechBackendType.Moonshine, 0L))
-        assertEquals(0L, RecordingSessionPolicy.tailDrainMs(StopReason.Cancel, SpeechBackendType.Moonshine, 275L))
-        assertEquals(0L, RecordingSessionPolicy.tailDrainMs(StopReason.CaptureFailed, SpeechBackendType.Moonshine, 275L))
+        assertEquals(100L, RecordingSessionPolicy.tailDrainMs(StopReason.DurationLimit, SpeechBackendType.Nemotron, 0L))
+        assertEquals(0L, RecordingSessionPolicy.tailDrainMs(StopReason.Cancel, SpeechBackendType.Nemotron, 275L))
+        assertEquals(0L, RecordingSessionPolicy.tailDrainMs(StopReason.CaptureFailed, SpeechBackendType.Nemotron, 275L))
     }
 
     @Test
     fun manualTailDrainIsClampedToSafeRange() {
-        assertEquals(0L, RecordingSessionPolicy.tailDrainMs(StopReason.Manual, SpeechBackendType.Moonshine, -1L))
-        assertEquals(1_500L, RecordingSessionPolicy.tailDrainMs(StopReason.Manual, SpeechBackendType.Moonshine, 2_000L))
+        assertEquals(0L, RecordingSessionPolicy.tailDrainMs(StopReason.Manual, SpeechBackendType.Nemotron, -1L))
+        assertEquals(1_500L, RecordingSessionPolicy.tailDrainMs(StopReason.Manual, SpeechBackendType.Nemotron, 2_000L))
     }
 }

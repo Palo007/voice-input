@@ -38,17 +38,18 @@ class RecordingSessionFailureTest {
             override fun getCacheDir(): File = File(temporary, "cache")
         }
         val retiring = CompletableDeferred<Unit>()
+        val retired = CompletableDeferred<Unit>()
         val session = newSession(context)
         try {
             base.setSetting(SPEECH_BACKEND, "orukeet")
             base.setSetting(S1_MINI_ENABLED, true)
             base.setSetting(S1_MINI_TRANSCRIPT_DIAGNOSTICS, true)
             base.setSetting(S1_MINI_SKIP_SHORT_TRANSCRIPTS, false)
-            base.setSetting(HARPER_ENABLED, false)
-            session.attach(FailingBackend(null, result = "", retiring = retiring))
+            session.attach(FailingBackend(null, result = "", retiring = retiring, retired = retired))
             val decoding = session.beginFinishing()
             withTimeout(10_000) { retiring.await() }
             session.cancelRecognizer()
+            retired.complete(Unit)
             withTimeout(10_000) { decoding.join(); session.leaseReleased.await() }
 
             assertEquals(0, session.finals)
@@ -76,7 +77,6 @@ class RecordingSessionFailureTest {
             base.setSetting(S1_MINI_ENABLED, true)
             base.setSetting(S1_MINI_TRANSCRIPT_DIAGNOSTICS, true)
             base.setSetting(S1_MINI_SKIP_SHORT_TRANSCRIPTS, false)
-            base.setSetting(HARPER_ENABLED, false)
             session.attach(FailingBackend(null, result = ""))
             withTimeout(10_000) { session.decode() }
 
@@ -217,6 +217,21 @@ class RecordingSessionFailureTest {
         }
     }
 
+    @Test fun failedRetirementStillDeliversTheText() = runBlocking {
+        val backend = FailingBackend(null, closeFailure = IllegalStateException("injected retirement failure"))
+        val session = newSession()
+        try {
+            session.attach(backend)
+            withTimeout(10_000) { session.decode() }
+            assertTrue(session.failures.isEmpty())
+            assertEquals(1, session.finals)
+            assertEquals("known final", session.finalText)
+            assertTrue(session.leaseReleased.isCompleted)
+        } finally {
+            session.lifecycleScope.cancel()
+        }
+    }
+
     @Test fun cancelDuringFinalizationSuppressesFailureAndAllowsANewSession() = runBlocking {
         val entered = CompletableDeferred<Unit>()
         val backend = FailingBackend(OutOfMemoryError("injected"), entered = entered)
@@ -250,7 +265,8 @@ class RecordingSessionFailureTest {
         private val closeFailure: Throwable? = null,
         private val entered: CompletableDeferred<Unit>? = null,
         private val result: String = "known final",
-        private val retiring: CompletableDeferred<Unit>? = null
+        private val retiring: CompletableDeferred<Unit>? = null,
+        private val retired: CompletableDeferred<Unit>? = null
     ) : StreamingSpeechBackend {
         var finishes = 0
         var closes = 0
@@ -269,7 +285,8 @@ class RecordingSessionFailureTest {
             closes++
             closed.complete(Unit)
             if (closes == 1) {
-                retiring?.let { it.complete(Unit); CompletableDeferred<Unit>().await() }
+                retiring?.complete(Unit)
+                retired?.await()
                 closeFailure?.let { throw it }
             }
         }
@@ -328,12 +345,10 @@ class RecordingSessionFailureTest {
         override fun finished(result: String): Boolean { finals++; finalText = result; return true }
         override fun failed(error: Throwable) { failures += error }
         override fun languageDetected(result: String) = Unit
-        override fun partialResult(result: String) = Unit
+        override fun partialResult(result: String) = false
         override fun decodingStatus(status: RunState) = Unit
         override fun loading() = Unit
-        override fun needParakeetModelDownload() = Unit
         override fun needRecognitionModelDownload(model: RecognitionModel) = Unit
-        override fun needMoonshineModelDownload() = Unit
         override fun needWhisperModelDownload(models: List<ModelData>) = Unit
         override fun needPermission() = Unit
         override fun permissionRejected() = Unit

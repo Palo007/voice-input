@@ -138,8 +138,8 @@ class RecognitionContentTest {
         compose.onNodeWithTag("recognition-waveform").assertDoesNotExist()
         compose.runOnIdle { state.value = state.value.end() }
         compose.onNodeWithText("Still speaking").assertDoesNotExist()
-        compose.runOnIdle { state.value = state.value.start("Moonshine").recording() }
-        compose.onNodeWithText("Model: Moonshine").assertIsDisplayed()
+        compose.runOnIdle { state.value = state.value.start("Nemotron").recording() }
+        compose.onNodeWithText("Model: Nemotron").assertIsDisplayed()
         compose.onNodeWithText("Still speaking").assertDoesNotExist()
     }
 
@@ -202,6 +202,27 @@ class RecognitionContentTest {
         compose.onNodeWithText(compose.activity.getString(R.string.model_options)).performScrollTo().assertIsDisplayed().performClick()
         screenshot("ime-error")
         compose.runOnIdle { assertEquals(3, action) }
+    }
+
+    @Test fun textThatWasNotInsertedCanBeCopiedAndStaysHiddenForPrivateFields() {
+        val text = "Dictated text. ".repeat(100)
+        val shown = mutableStateOf<String?>(text)
+        var copied = 0
+        compose.setContent {
+            Box(Modifier.width(280.dp).height(180.dp)) {
+                RecognizerInputMethodWindow(switchBack = {}) {
+                    RecognizeNotInserted(shown.value) { copied++ }
+                }
+            }
+        }
+        val copy = compose.onNodeWithText(compose.activity.getString(R.string.audio_history_copy), useUnmergedTree = true)
+        compose.onNodeWithText(text, useUnmergedTree = true).assertExists()
+        compose.runOnIdle { assertEquals(0, copied) }
+        copy.performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(1, copied); shown.value = null }
+        compose.onNodeWithText(text, useUnmergedTree = true).assertDoesNotExist()
+        copy.performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(2, copied) }
     }
 
     @Test fun longTextScrollsAtLargeFontWithoutStoppingAndCancelStaysReachable() {

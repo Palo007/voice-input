@@ -29,7 +29,7 @@ Its options for steering the output are `hotwordsFile`, `blankPenalty`, and rule
   - Switching between V3 and Ultra closes the old engine before loading the new one.
 - Both models use the existing `PARAKEET_KEEP_WARM` setting (default on) and `PARAKEET_KEEP_WARM_TIMEOUT_MS` (default 5 minutes idle).
 - Choosing a non-Parakeet model frees whichever Parakeet engine is warm. So does starting Model comparison.
-- Deleting or replacing a model's files closes its engine first (`releaseParakeetArtifacts` / `RecognitionModel.releaseRuntime`).
+- Deleting or replacing a model's files closes its engine first (`releaseParakeetArtifacts`).
 
 **Not changed (on purpose):**
 

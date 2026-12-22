@@ -3,6 +3,7 @@ package org.futo.voiceinput.nemotron
 import org.futo.voiceinput.recognition.RecognitionModelArtifact
 import org.futo.voiceinput.recognition.RecognitionModel
 import org.futo.voiceinput.recognition.RecognitionModelCatalog
+import org.futo.voiceinput.recognition.RecognitionModelLifecycle
 import org.futo.voiceinput.recognition.RecognitionModelStore
 import org.futo.voiceinput.recognition.TranscriptionBehavior
 import org.junit.Assert.assertEquals
@@ -45,8 +46,9 @@ class NemotronProfileCatalogTest {
         val accuracy = testPackage("accuracy", "accuracy-1")
         val store = RecognitionModelStore(temporaryFolder.root)
         listOf(lowLatency, accuracy).forEach { model ->
-            File(store.modelDirectory(model).apply { mkdirs() }, "model.bin").writeText("valid")
-            assertTrue(store.completeInstall(model))
+            File(store.stagingDirectory(model).apply { mkdirs() }, "model.bin").writeText("valid")
+            assertTrue(store.validateStaged(model))
+            store.activateStaged(model)
         }
 
         store.delete(accuracy, selectedModelId = lowLatency.id) {}
@@ -61,12 +63,13 @@ class NemotronProfileCatalogTest {
         val accuracy = testPackage("accuracy", "accuracy-1")
         val store = RecognitionModelStore(temporaryFolder.root)
         listOf(lowLatency, accuracy).forEach { model ->
-            File(store.modelDirectory(model).apply { mkdirs() }, "model.bin").writeText("valid")
-            assertTrue(store.completeInstall(model))
+            File(store.stagingDirectory(model).apply { mkdirs() }, "model.bin").writeText("valid")
+            assertTrue(store.validateStaged(model))
+            store.activateStaged(model)
         }
         var selected = lowLatency.id
 
-        store.select(accuracy) { selected = accuracy.id }
+        RecognitionModelLifecycle(store, listOf(lowLatency, accuracy)).select(accuracy) { selected = accuracy.id }
 
         assertEquals(accuracy.id, selected)
         assertTrue(store.isInstalled(lowLatency))

@@ -4,10 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GitHubReleaseTest {
-    private fun release(tag: String = "v1.4.4", prerelease: Boolean = false,
-                        url: String = "$FORK_RELEASES_URL/download/$tag/futo-voice-input-moonshine-$tag.apk") = """
+    private fun release(tag: String = "palo-1.4.4", prerelease: Boolean = false,
+                        name: String = "futo-voice-input-moonshine-dev-v1.4.4-dev-abc1234-devRelease.apk",
+                        url: String = "$FORK_RELEASES_URL/download/$tag/$name") = """
         {"tag_name":"$tag","draft":false,"prerelease":$prerelease,
-         "assets":[{"name":"futo-voice-input-moonshine-$tag.apk","browser_download_url":"$url"}],
+         "assets":[{"name":"$name","browser_download_url":"$url"}],
          "ignored_future_field":true}
     """.trimIndent()
 
@@ -19,10 +20,19 @@ class GitHubReleaseTest {
 
     @Test fun rejectsPrereleasesMissingApksAndOtherRepositories() {
         assertNull(parseGitHubRelease(release(prerelease = true)))
-        assertNull(parseGitHubRelease(release(tag = "v1.4.4-beta.1")))
+        assertNull(parseGitHubRelease(release(tag = "palo-1.4.4-beta.1")))
+        assertNull(parseGitHubRelease(release(tag = "v1.4.4")))
         assertNull(parseGitHubRelease(release(url = "https://example.com/update.apk")))
         assertNull(parseGitHubRelease(release().replace("\"draft\":false", "\"draft\":true")))
-        assertNull(parseGitHubRelease(release().replace("futo-voice-input-moonshine-", "other-")))
+        assertNull(parseGitHubRelease(release(name = "other-dev-v1.4.4-abc1234-devRelease.apk")))
+        assertNull(parseGitHubRelease(release(name = "futo-voice-input-moonshine-dev-v1.4.40-abc1234-devRelease.apk")))
+        assertNull(parseGitHubRelease(release(name = "futo-voice-input-moonshine-dev-v1.4.4-abc1234.zip")))
+    }
+
+    @Test fun rejectsAReleaseWithTwoMatchingApks() {
+        val name = "futo-voice-input-moonshine-dev-v1.4.4-dev-def5678-devDebug.apk"
+        val second = """{"name":"$name","browser_download_url":"$FORK_RELEASES_URL/download/palo-1.4.4/$name"},"""
+        assertNull(parseGitHubRelease(release().replace("\"assets\":[", "\"assets\":[$second")))
     }
 
     @Test fun comparesVersionsNumericallyAndHandlesFlavorSuffixes() {

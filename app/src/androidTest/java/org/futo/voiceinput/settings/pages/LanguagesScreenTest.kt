@@ -87,7 +87,6 @@ class LanguagesScreenTest {
             runBlocking {
                 compose.activity.dataStore.edit {
                     it[SPEECH_BACKEND.key] = model.runtimeId
-                    it[MOONSHINE_MODEL_VARIANT.key] = model.variantId ?: "small"
                     it[NEMOTRON_PROFILE.key] = model.variantId ?: "balanced"
                 }
             }
@@ -148,10 +147,10 @@ class LanguagesScreenTest {
         compose.waitUntil { launches.isNotEmpty() }
         compose.runOnUiThread { nav.popBackStack() }
         launches.clear()
-        write(SPEECH_BACKEND, "moonshine")
-        write(MOONSHINE_MODEL_VARIANT, "medium")
+        write(SPEECH_BACKEND, "nemotron")
+        write(NEMOTRON_PROFILE, "accuracy")
         compose.onNodeWithText("Open languages").performClick()
-        compose.onNodeWithText("Moonshine Medium").assertIsDisplayed()
+        compose.onNodeWithText("Accuracy").assertIsDisplayed()
         assertEquals(emptyList<Intent>(), launches)
         compose.runOnUiThread { nav.popBackStack() }
         write(SPEECH_BACKEND, "whisper_ggml")

@@ -15,11 +15,17 @@ fun asr4allBackend(context: Context, variant: String): SherpaStreamingBackend {
     return SherpaStreamingBackend(
         modelDirectory = {
             if (model == Asr4allModels.bundled) BundledAsr4all.directory(it) else {
-                check(store.isInstalled(model, verifyHashes = true)) { "ASR4ALL model is missing or invalid" }
+                check(store.isInstalled(model)) { "ASR4ALL model is missing or invalid" }
                 store.modelDirectory(model)
             }
         },
         backendName = model.displayName,
-        decoderFactory = { Asr4allDecoder(it, geometry) }
+        decoderFactory = {
+            try { Asr4allDecoder(it, geometry)
+            } catch (failure: Exception) {
+                if (model == Asr4allModels.bundled) BundledAsr4all.invalidateIfDamaged(context)
+                throw failure
+            }
+        }
     )
 }

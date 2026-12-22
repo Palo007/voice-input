@@ -6,7 +6,7 @@ This is [Palo007's fork](https://github.com/Palo007/voice-input) of
 [Today20092/voice-input](https://github.com/Today20092/voice-input), which is itself a fork of
 [FUTO Voice Input](https://github.com/futo-org/voice-input). It adds the changes below on
 top of that work. They were developed with AI assistance and tested by hand on a phone.
-Current version: **1.6.0**. Get the APK from the
+Current version: **1.7.0**. Get the APK from the
 [Releases page](https://github.com/Palo007/voice-input/releases/latest).
 
 **Models and languages** (issue #52)
@@ -27,6 +27,16 @@ Current version: **1.6.0**. Get the APK from the
 - Dictation goes on at the new cursor after you move the cursor or edit the field
   while recording (1.5.2).
 - Editing bar rearranged beside the SK and EN buttons (1.5.1).
+
+**1.7.0**
+- Live text at pauses: short pauses no longer end a sentence so often. The last stretch of
+  about 15 seconds is transcribed again at each pause, so early full stops and capitals are corrected.
+- Voice commands: your own phrases instead of the built-in ones, and your own
+  "say this, type that" mappings.
+- Optional: stop dictation when you leave the text field.
+- Leaving the speech popup returns the text. Text that cannot be inserted can be copied.
+- Retranscribe a saved recording in Slovak or English.
+- Optimised release build, about 94 MB instead of 132 MB. Moonshine and Harper are removed.
 
 **1.6.0**
 - Letter keys while dictating: an ABC button opens a QWERTY keyboard with shift,
@@ -53,7 +63,8 @@ Current version: **1.6.0**. Get the APK from the
 
 Per-version details are in [docs/releases](docs/releases/) (see
 [1.5.0](docs/releases/v1.5.0.md), [1.5.1](docs/releases/v1.5.1.md),
-[1.5.2](docs/releases/v1.5.2.md) and [1.6.0](docs/releases/v1.6.0.md)). The original README of this project follows.
+[1.5.2](docs/releases/v1.5.2.md), [1.6.0](docs/releases/v1.6.0.md) and
+[1.7.0](docs/releases/v1.7.0.md)). The original README of this project follows.
 
 ---
 
@@ -119,7 +130,7 @@ This fork keeps FUTO's Android voice-input flow and adds:
   for text while you speak.
 - Recording history to copy transcripts and retry saved audio.
 - Personal dictionary corrections, bulk paste and text-file imports.
-- Optional local English cleanup with S1-mini by Superwhisper and Harper.
+- Optional local English cleanup with S1-mini by Superwhisper.
 - A microphone waveform, an optional bottom-positioned popup and local diagnostics.
 - On-device model comparison with reusable recordings, charts and saved reports.
 
@@ -138,7 +149,7 @@ ordinary dictation; fixed-audio timings do not measure live update latency.
 | Your use | Starting option |
 | --- | --- |
 | Everyday dictation in a supported European language | Orukeet |
-| Live English text | Moonshine Small |
+| Live English text | ASR4ALL Medium (included) |
 | Live English text with built-in cleanup | ASR4ALL Small, Medium or Large |
 | Live multilingual text | Nemotron 3.5 Multilingual |
 | Experimental final-only English recognition | Phonon 2 (186.6 MB download; separate CPU runtime) |
@@ -172,7 +183,7 @@ Personal Dictionary applies explicit text corrections. S1-mini provides optional
 English rewriting after recognition and is off by default. Turn it off for
 non-English dictation on models that cannot report a language.
 [Dictionary and cleanup instructions](docs/user-guide.md#personal-dictionary-and-cleanup)
-cover imports, language handling and Harper settings.
+cover imports and language handling.
 
 ## Known limits and help
 

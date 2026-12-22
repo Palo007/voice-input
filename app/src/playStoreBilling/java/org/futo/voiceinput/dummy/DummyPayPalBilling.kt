@@ -1,24 +1,7 @@
 package org.futo.voiceinput.payments
 
 import android.content.Context
-import androidx.appcompat.app.AppCompatActivity
 import kotlinx.coroutines.CoroutineScope
-
-class BillingActivity : AppCompatActivity() {
-
-}
-
-class StatePayment {
-    public fun setPaymentLicenseUrl(license: String): Boolean {
-        // On the Play Store version, if someone opens a license, let's just assume it's valid
-        // TODO?: Verify
-        return true
-    }
-
-    companion object {
-        val instance = StatePayment()
-    }
-}
 
 class PayPalBilling(private val context: Context, private val coroutineScope: CoroutineScope) : BillingImpl {
     companion object {

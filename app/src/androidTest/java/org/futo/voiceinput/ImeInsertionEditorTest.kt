@@ -43,12 +43,12 @@ class ImeInsertionEditorTest {
         val session = ImeInsertionSession(InputConnectionInsertionEditor(connection) { true })
         assertTrue(session.partial("hello"))
         Selection.setSelection(view.text, 0)
-        assertFalse(session.finish("hello world", "en"))
-        assertEquals("hello", view.text.toString())
-        assertEquals(0, view.selectionStart)
+        assertTrue(session.finish("hello world", "en"))
+        assertEquals("world hello", view.text.toString())
+        assertEquals(6, view.selectionStart)
         session.cancel()
         assertTrue(ImeInsertionSession(InputConnectionInsertionEditor(connection) { true }).finish("next", "en"))
-        assertEquals("next hello", view.text.toString())
+        assertEquals("world next hello", view.text.toString())
     }
 
     @Test fun rejectedWritesAreRetriedAndReplacedConnectionCannotReceiveFinal() = withEditor("", 0) { view, connection ->

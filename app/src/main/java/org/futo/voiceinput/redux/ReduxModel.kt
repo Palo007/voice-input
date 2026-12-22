@@ -23,6 +23,8 @@ object ReduxModel {
         transcription = TranscriptionBehavior.FINAL_ONLY,
         recognitionLanguages = "25 European languages",
         performanceClass = PerformanceClass.BALANCED,
+        detectsLanguage = true,
+        infoUrl = "https://huggingface.co/moondream/parakeet-redux",
         artifacts = listOf(RecognitionModelArtifact(
             name = FILE_NAME,
             url = "https://huggingface.co/mudler/parakeet-cpp-gguf/resolve/$REVISION/$FILE_NAME?download=true",

@@ -12,7 +12,7 @@ import java.io.File
 internal object ReduxNative {
     init { System.loadLibrary("parakeet_redux") }
     external fun load(path: String): Long
-    external fun transcribe(handle: Long, samples: FloatArray): String
+    external fun transcribe(handle: Long, samples: FloatArray): ByteArray
     external fun free(handle: Long)
 }
 
@@ -34,7 +34,7 @@ class ReduxBackend : SpeechBackend {
     override suspend fun transcribe(samples: FloatArray): String = withContext(Dispatchers.Default) {
         mutex.withLock {
             check(handle != 0L) { "Parakeet Redux is not loaded" }
-            if (samples.isEmpty()) "" else ReduxNative.transcribe(handle, samples)
+            if (samples.isEmpty()) "" else ReduxNative.transcribe(handle, samples).toString(Charsets.UTF_8)
         }
     }
 

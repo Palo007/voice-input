@@ -3,14 +3,13 @@ description: Suggest a new feature or other enhancement.
 labels: ["Enhancement", "Voice Input"]
 title: "Feature request: "
 type: feature
-projects: ["futo-org/23"]
 body:
   - type: markdown
     attributes:
       value: |
         # Thank you for opening a feature request.
 
-        The [voice-input](https://github.com/futo-org/voice-input) issue tracker is reserved for issues relating to the FUTO Voice Input Android Application
+        This tracker is for the [Palo007 Voice Input fork](https://github.com/Palo007/voice-input). It also takes documentation changes.
 
         For discussion related to enhancements, please see the [FUTO Keyboard Zulip Channel](https://chat.futo.org/#narrow/stream/53-Keyboard) or the [FUTO Keyboard Discord](https://keyboard.futo.org/discord)
 

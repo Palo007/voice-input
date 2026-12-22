@@ -9,7 +9,7 @@
 | Area | Change |
 |---|---|
 | `parakeet/ParakeetUltraModel.kt` (new) | Model declaration: id `parakeet-ultra-tdt-0.6b-v3`, runtime `parakeet_ultra`, 6 pinned artifacts with sizes and SHA-256 |
-| `parakeet/ParakeetBackend.kt` | `parakeetUltraBackend()`: the existing `SherpaParakeetDecoder`, featureDim 128 (same as Orukeet) |
+| `parakeet/ParakeetBackend.kt` | `parakeet_ultra` in `OFFLINE_PARAKEET_BACKENDS`: the existing `SherpaParakeetDecoder`, featureDim 128 (same as Orukeet) |
 | `recognition/ManagedRecognitionBackend.kt` | Maps `parakeet_ultra` to the backend |
 | `recognition/RecognitionModelCatalog.kt` | New card `parakeet-ultra`, placed after Parakeet TDT |
 | `settings/Settings.kt` | `SpeechBackendType.ParakeetUltra("parakeet_ultra")` |

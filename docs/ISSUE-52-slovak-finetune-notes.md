@@ -10,7 +10,7 @@
 | Area | Change |
 |---|---|
 | `parakeet/ParakeetSlovakModel.kt` (new) | Model `parakeet-tdt-0.6b-v3-sk`, runtime `parakeet_sk`, 5 pinned artifacts with sizes and SHA-256 |
-| `parakeet/ParakeetBackend.kt` | `parakeetSlovakBackend()`: `SherpaParakeetDecoder`, featureDim 128 |
+| `parakeet/ParakeetBackend.kt` | `parakeet_sk` in `OFFLINE_PARAKEET_BACKENDS`: `SherpaParakeetDecoder`, featureDim 128 |
 | `parakeet/ParakeetEngineManager.kt` | `parakeet_sk` added to `WARM_PARAKEET_RUNTIMES` and the warm backend factory. Still one engine at a time. |
 | `recognition/ManagedRecognitionBackend.kt` | Maps `parakeet_sk` to the backend |
 | `recognition/RecognitionModelCatalog.kt` | New card `parakeet-sk`, after Parakeet Ultra |

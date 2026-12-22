@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.futo.voiceinput.BuildConfig
 import org.futo.voiceinput.recognition.RecognitionModelLifecycle
+import org.futo.voiceinput.recognition.savedRecognitionModelSelection
 import org.futo.voiceinput.settings.*
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -283,7 +284,7 @@ class BenchmarkViewModel(application: Application) : AndroidViewModel(applicatio
         for (model in models.filter { it.id in ids }) {
             withContext(Dispatchers.IO) {
                 if (model.managed != null) {
-                    val selection = RecognitionModelSelectionForSettings(app)
+                    val selection = app.savedRecognitionModelSelection()
                     lifecycle.delete(model.managed, lifecycle.readiness(selection)?.model?.id)
                 } else {
                     require(app.getSetting(SPEECH_BACKEND) != "whisper_ggml") { "Switch away from Whisper before removing its files" }
@@ -298,8 +299,3 @@ class BenchmarkViewModel(application: Application) : AndroidViewModel(applicatio
         withContext(Dispatchers.IO) { refreshInstalled() }
     }
 }
-
-private suspend fun RecognitionModelSelectionForSettings(context: android.content.Context) = org.futo.voiceinput.recognition.RecognitionModelSelection(
-    context.getSetting(SPEECH_BACKEND), context.getSetting(MOONSHINE_MODEL_VARIANT),
-    context.getSetting(NEMOTRON_PROFILE), context.getSetting(ASR4ALL_VARIANT)
-)

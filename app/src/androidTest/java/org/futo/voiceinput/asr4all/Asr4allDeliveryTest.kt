@@ -36,7 +36,6 @@ class Asr4allDeliveryTest {
                 it[ENABLE_SOUND.key] = false
                 it[IS_VAD_ENABLED.key] = false
                 it[S1_MINI_ENABLED.key] = true
-                it[HARPER_ENABLED.key] = false
             }
             lateinit var editor: EditText
             lateinit var insertion: ImeInsertionSession
@@ -63,8 +62,8 @@ class Asr4allDeliveryTest {
             )
             scenario = activeScenario
             activeScenario.onActivity { activity ->
-                RecognizeActivity::class.java.getDeclaredMethod("sendResult", String::class.java, String::class.java)
-                    .apply { isAccessible = true }.invoke(activity, transcript, "en")
+                RecognizeActivity::class.java.getDeclaredMethod("sendResult", String::class.java)
+                    .apply { isAccessible = true }.invoke(activity, transcript)
             }
             val result = activeScenario.result
             assertEquals(Activity.RESULT_OK, result.resultCode)

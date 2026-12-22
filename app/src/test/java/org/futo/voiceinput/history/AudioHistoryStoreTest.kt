@@ -72,6 +72,18 @@ class AudioHistoryStoreTest {
         assertNull(store.transcript(removable.id))
     }
 
+    @Test fun purgeReportsAFailureAndStillExpiresOtherEntries() {
+        val root = temporary.newFolder()
+        val store = AudioHistoryStore(root)
+        // Several removable entries, because the order in which files are listed is not defined.
+        val ids = List(10) { store.begin(1000).apply { append(shortArrayOf(1), 1); close() }.id }
+        val blocked = ids.first()
+        val obstacle = File(root, "$blocked.txt.tmp").apply { mkdir() }
+        File(obstacle, "child").writeText("Keep the directory nonempty")
+        assertThrows(IllegalStateException::class.java) { store.purge(1, 1000 + 2 * 3_600_000L) }
+        assertEquals(listOf(blocked), store.entries().map { it.id })
+    }
+
     @Test fun repeatedCloseCannotReleaseANewerReplayPin() = runBlocking {
         val store = AudioHistoryStore(temporary.newFolder())
         val capture = store.begin(1000).apply { append(shortArrayOf(1), 1); close() }
@@ -128,7 +140,6 @@ class AudioHistoryStoreTest {
             assertEquals(6L, File(root, "${capture.id}.pcm").length())
             assertTrue(store.entries().single().busy)
             assertFalse(store.delete(capture.id))
-            capture.finishWriting()
             // Keep the recording protected while its original transcript is being produced.
             assertTrue(store.entries().single().busy)
             assertFalse(store.delete(capture.id))

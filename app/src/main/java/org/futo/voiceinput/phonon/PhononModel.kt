@@ -25,6 +25,7 @@ object PhononModel {
         transcription = TranscriptionBehavior.FINAL_ONLY,
         recognitionLanguages = "English",
         performanceClass = PerformanceClass.BALANCED,
+        infoUrl = "https://www.fermionresearch.com/models/phonon-2/",
         artifacts = listOf(
             RecognitionModelArtifact("tokens.txt", URL, 54_086, "04d756a9b6601bde84944f64609fb1d379f86731289ff083ecd9d68ddf5cdc2f"),
             RecognitionModelArtifact("weights.bin", URL, 255_253_016, "7dbcfd8ce258972cc5604f141ac7d64bbf5251c49bbc79c3e0c09b536e23fea5"),

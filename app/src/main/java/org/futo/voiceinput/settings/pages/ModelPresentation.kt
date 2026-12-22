@@ -64,23 +64,7 @@ fun modelCardsForDisplay(): List<RecognitionModelCard> = RecognitionModelCatalog
     }
 
 private fun modelInformationLinks(model: RecognitionModel): List<ModelInformationLink> {
-    val publisher = when (model.runtimeId) {
-        "moonshine" -> "https://github.com/moonshine-ai/moonshine"
-        "nemotron" -> if (model.variantId == "multilingual")
-            "https://huggingface.co/csukuangfj2/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11"
-        else "https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b"
-        "parakeet" -> "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3"
-        "orukeet" -> "https://huggingface.co/oruk/orukeet"
-        "parakeet_ultra" -> "https://huggingface.co/moondream/parakeet-ultra"
-        "parakeet_sk" -> "https://huggingface.co/kinit/parakeet-tdt-0.6b-v3-sk"
-        "parakeet_redux" -> "https://huggingface.co/moondream/parakeet-redux"
-        "phonon" -> "https://www.fermionresearch.com/models/phonon-2/"
-        "whistle" -> "https://huggingface.co/Cactus-Compute/whistle"
-        "parakeet_unified" -> "https://huggingface.co/csukuangfj2/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-streaming-560ms"
-        "cohere" -> "https://huggingface.co/CohereLabs/cohere-transcribe-03-2026"
-        "asr4all" -> "https://huggingface.co/futo-org/${model.id}"
-        else -> return emptyList()
-    }
+    val publisher = model.infoUrl ?: return emptyList()
     val artifactUrl = (model.archive ?: model.artifacts.first()).url
     val packagePage = when {
         artifactUrl.startsWith("https://huggingface.co/") && artifactUrl.contains("/resolve/") ->
@@ -104,7 +88,7 @@ fun recognitionLanguageGuidance(model: RecognitionModel): String = when {
     model.runtimeId == "parakeet_sk" ->
         "Tuned for Slovak. Quality in other languages, including English, may be lower. " +
             "No manual language selector is available."
-    model.runtimeId in setOf("parakeet", "orukeet", "parakeet_ultra", "parakeet_redux", "whistle") ->
+    model.detectsLanguage ->
         "${model.recognitionLanguages}. The model recognizes the spoken language automatically; " +
             "no manual language selector is available."
     else -> "${model.recognitionLanguages} only. " +

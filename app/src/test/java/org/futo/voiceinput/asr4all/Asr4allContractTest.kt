@@ -22,7 +22,7 @@ class Asr4allContractTest {
             assertTrue(model.artifacts.all { it.url.contains("/resolve/${model.version}/") })
         }
         assertEquals("m", lifecycle.readiness(RecognitionModelSelection("asr4all"))?.model?.variantId)
-        assertEquals("m", lifecycle.readiness(RecognitionModelSelection("asr4all", asr4allVariantId = "s-plus"))?.model?.variantId)
+        assertEquals("m", lifecycle.readiness(RecognitionModelSelection("asr4all", "s-plus"))?.model?.variantId)
     }
 
     @Test fun pauseBucketsMatchReferenceThresholds() {

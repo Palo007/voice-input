@@ -14,14 +14,11 @@
 
 #include "llama.h"
 #include "ggml-backend.h"
-#if defined(S1_NGRAM_SPECULATION)
-#include "s1mini_ngram.h"
-#endif
 
 namespace {
 constexpr const char * TAG = "S1MiniNative";
 std::mutex g_mutex;
-std::atomic_bool g_cancelled{false};
+std::atomic_uint g_cancel_count{0};
 llama_model * g_model = nullptr;
 std::string g_model_path;
 std::string g_runtime;
@@ -68,7 +65,10 @@ std::string json_escape(const std::string & value) {
     return out.str();
 }
 
-bool abort_callback(void *) { return g_cancelled.load(std::memory_order_relaxed); }
+// A run is cancelled when the count changed since its call began, even while it waited for the lock.
+bool is_cancelled(void * started_count) {
+    return g_cancel_count.load() != *static_cast<const unsigned *>(started_count);
+}
 
 const char * safe_string(const char * value, const char * fallback = "") {
     return value != nullptr ? value : fallback;
@@ -186,11 +186,15 @@ std::string token_piece(const llama_vocab * vocab, llama_token token) {
     return size > 0 ? std::string(buffer.data(), static_cast<size_t>(size)) : std::string();
 }
 
-jobjectArray string_array(JNIEnv * env, const std::vector<std::string> & values) {
-    auto string_class = env->FindClass("java/lang/String");
-    auto result = env->NewObjectArray(static_cast<jsize>(values.size()), string_class, nullptr);
+// JNI strings use a modified UTF-8, so text crosses as plain UTF-8 bytes.
+jobjectArray byte_arrays(JNIEnv * env, const std::vector<std::string> & values) {
+    auto result = env->NewObjectArray(static_cast<jsize>(values.size()), env->FindClass("[B"), nullptr);
+    if (result == nullptr) return nullptr;
     for (size_t i = 0; i < values.size(); ++i) {
-        auto value = env->NewStringUTF(values[i].c_str());
+        const auto size = static_cast<jsize>(values[i].size());
+        auto value = env->NewByteArray(size);
+        if (value == nullptr) return nullptr;
+        env->SetByteArrayRegion(value, 0, size, reinterpret_cast<const jbyte *>(values[i].data()));
         env->SetObjectArrayElement(result, static_cast<jsize>(i), value);
         env->DeleteLocalRef(value);
     }
@@ -202,7 +206,7 @@ void throw_runtime(JNIEnv * env, const char * category) {
         "out_of_memory", "cancelled", "invalid_native_library_dir", "native_library_dir_changed",
         "cpu_unavailable", "opencl_unavailable", "model_load_failed", "tokenize_overflow",
         "tokenize_failed", "input_too_long", "context_init_failed", "sampler_init_failed",
-        "prefill_failed", "decode_failed", "native_failure"
+        "prefill_failed", "decode_failed", "output_truncated", "native_failure"
     };
     if (category == nullptr || std::find(categories.begin(), categories.end(), category) == categories.end()) {
         category = "native_failure";
@@ -214,15 +218,16 @@ void throw_runtime(JNIEnv * env, const char * category) {
 
 extern "C" JNIEXPORT jobjectArray JNICALL
 Java_org_futo_voiceinput_s1_S1MiniNative_normalize(
-        JNIEnv * env, jobject, jstring backend_path_value, jstring model_path_value, jstring prompt_value,
+        JNIEnv * env, jobject, jstring backend_path_value, jstring model_path_value, jbyteArray prompt_value,
         jint context_size, jint max_new_tokens, jint threads, jstring runtime_value) {
+    unsigned started_count = g_cancel_count.load();
     std::lock_guard<std::mutex> lock(g_mutex);
-    g_cancelled.store(false, std::memory_order_relaxed);
     const auto total_started = Clock::now();
     try {
         const auto backend_path = jstring_to_string(env, backend_path_value);
         const auto model_path = jstring_to_string(env, model_path_value);
-        const auto prompt = jstring_to_string(env, prompt_value);
+        std::string prompt(env->GetArrayLength(prompt_value), '\0');
+        env->GetByteArrayRegion(prompt_value, 0, static_cast<jsize>(prompt.size()), reinterpret_cast<jbyte *>(prompt.data()));
         const auto runtime = jstring_to_string(env, runtime_value);
         const auto loaded = load_model(backend_path, model_path, runtime);
         const auto vocab = llama_model_get_vocab(loaded.model);
@@ -240,8 +245,8 @@ Java_org_futo_voiceinput_s1_S1MiniNative_normalize(
         context_params.n_ubatch = std::min<uint32_t>(512, context_params.n_batch);
         context_params.n_threads = std::max(1, static_cast<int>(threads));
         context_params.n_threads_batch = context_params.n_threads;
-        context_params.abort_callback = abort_callback;
-        context_params.abort_callback_data = nullptr;
+        context_params.abort_callback = is_cancelled;
+        context_params.abort_callback_data = &started_count;
         context_params.no_perf = false;
         using ContextPtr = std::unique_ptr<llama_context, decltype(&llama_free)>;
         ContextPtr ctx(llama_init_from_model(loaded.model, context_params), llama_free);
@@ -255,29 +260,26 @@ Java_org_futo_voiceinput_s1_S1MiniNative_normalize(
 
         const auto prefill_started = Clock::now();
         auto batch = llama_batch_get_one(tokens.data(), static_cast<int32_t>(tokens.size()));
-        if (llama_decode(ctx.get(), batch) != 0 || g_cancelled.load()) {
-            throw std::runtime_error(g_cancelled.load() ? "cancelled" : "prefill_failed");
+        if (llama_decode(ctx.get(), batch) != 0 || is_cancelled(&started_count)) {
+            throw std::runtime_error(is_cancelled(&started_count) ? "cancelled" : "prefill_failed");
         }
         const long prefill_ms = elapsed_ms(prefill_started);
 
         const auto decode_started = Clock::now();
         std::string output;
         int output_tokens = 0;
-#if defined(S1_NGRAM_SPECULATION)
-        const auto generated = s1_ngram_generate(ctx.get(), vocab, sampler.get(), tokens, max_new_tokens, g_cancelled);
-        for (const auto token : generated.tokens) output += token_piece(vocab, token);
-        output_tokens = static_cast<int>(generated.tokens.size());
-#else
-        for (; output_tokens < max_new_tokens && !g_cancelled.load(); ++output_tokens) {
+        for (;; ++output_tokens) {
             llama_token token = llama_sampler_sample(sampler.get(), ctx.get(), -1);
             if (llama_vocab_is_eog(vocab, token)) break;
+            // Cut text must not pass as a finished cleanup.
+            if (output_tokens >= max_new_tokens) throw std::runtime_error("output_truncated");
             output += token_piece(vocab, token);
             auto next = llama_batch_get_one(&token, 1);
-            if (llama_decode(ctx.get(), next) != 0) throw std::runtime_error("decode_failed");
+            if (llama_decode(ctx.get(), next) != 0 || is_cancelled(&started_count)) {
+                throw std::runtime_error(is_cancelled(&started_count) ? "cancelled" : "decode_failed");
+            }
         }
-#endif
         const long decode_ms = elapsed_ms(decode_started);
-        if (g_cancelled.load()) throw std::runtime_error("cancelled");
 
         std::ostringstream metrics;
         metrics << "{\"backend\":\"" << json_escape(runtime)
@@ -290,14 +292,8 @@ Java_org_futo_voiceinput_s1_S1MiniNative_normalize(
                 << ",\"totalMs\":" << elapsed_ms(total_started)
                 << ",\"inputTokens\":" << tokens.size()
                 << ",\"outputTokens\":" << output_tokens
-#if defined(S1_NGRAM_SPECULATION)
-                << ",\"draftedTokens\":" << generated.drafted
-                << ",\"acceptedDraftTokens\":" << generated.accepted
-                << ",\"decodeCalls\":" << generated.decode_calls
-                << ",\"ngramPoolBytes\":" << generated.pool_bytes
-#endif
                 << ",\"threads\":" << threads << "}";
-        return string_array(env, {output, metrics.str()});
+        return byte_arrays(env, {output, metrics.str()});
     } catch (const std::bad_alloc &) {
         throw_runtime(env, "out_of_memory");
     } catch (const std::exception & error) {
@@ -311,12 +307,11 @@ Java_org_futo_voiceinput_s1_S1MiniNative_normalize(
 
 extern "C" JNIEXPORT void JNICALL
 Java_org_futo_voiceinput_s1_S1MiniNative_cancel(JNIEnv *, jobject) {
-    g_cancelled.store(true, std::memory_order_relaxed);
+    g_cancel_count.fetch_add(1);
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_org_futo_voiceinput_s1_S1MiniNative_unload(JNIEnv *, jobject) {
-    g_cancelled.store(true, std::memory_order_relaxed);
     std::lock_guard<std::mutex> lock(g_mutex);
     free_model();
 }
@@ -341,9 +336,11 @@ Java_org_futo_voiceinput_s1_S1MiniNative_availableBackends(
             result.push_back("loader_error:" + error);
         }
         if (result.empty()) result.push_back("loader_error:no_backend_devices_discovered");
-        return string_array(env, result);
+        return byte_arrays(env, result);
     } catch (const std::exception & error) {
         throw_runtime(env, error.what());
-        return nullptr;
+    } catch (...) {
+        throw_runtime(env, "native_failure");
     }
+    return nullptr;
 }

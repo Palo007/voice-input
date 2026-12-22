@@ -15,12 +15,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicReference
 
 class S1MiniService : Service() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // One at a time, so a cancelled job that is still waiting never enters native code.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
     private val activeJob = AtomicReference<Job?>(null)
     private val unloadRunnable = Runnable {
         runCatching { S1MiniNative.unload() }
@@ -30,13 +31,9 @@ class S1MiniService : Service() {
     private val messenger = Messenger(Handler(Looper.getMainLooper()) { message ->
         when (message.what) {
             S1MiniProtocol.MSG_NORMALIZE -> handleNormalize(message)
-            S1MiniProtocol.MSG_CANCEL -> {
-                S1MiniNative.cancel()
-                activeJob.getAndSet(null)?.cancel()
-            }
+            S1MiniProtocol.MSG_CANCEL -> cancelActive()
             S1MiniProtocol.MSG_UNLOAD -> {
-                S1MiniNative.cancel()
-                activeJob.getAndSet(null)?.cancel()
+                cancelActive()
                 scope.launch { unloadRunnable.run() }
             }
             S1MiniProtocol.MSG_BACKENDS -> replyBackends(message)
@@ -46,19 +43,32 @@ class S1MiniService : Service() {
 
     override fun onBind(intent: Intent?): IBinder = messenger.binder
 
+    private fun cancelActive() {
+        activeJob.getAndSet(null)?.cancel()
+        S1MiniNative.cancel()
+    }
+
     private fun handleNormalize(message: Message) {
         val replyTo = message.replyTo ?: return
         val data = message.data
         val requestId = data.getLong(S1MiniProtocol.KEY_REQUEST_ID)
-        S1MiniNative.cancel()
-        activeJob.getAndSet(null)?.cancel()
+        cancelActive()
+
+        fun replyError(category: String) = runCatching {
+            replyTo.send(Message.obtain(null, S1MiniProtocol.MSG_ERROR).apply {
+                this.data = Bundle().apply {
+                    putLong(S1MiniProtocol.KEY_REQUEST_ID, requestId)
+                    putString(S1MiniProtocol.KEY_ERROR_CATEGORY, category)
+                }
+            })
+        }
 
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val result = S1MiniNative.normalize(
                     nativeLibraryDir = applicationInfo.nativeLibraryDir,
                     modelPath = requireNotNull(data.getString(S1MiniProtocol.KEY_MODEL_PATH)),
-                    prompt = requireNotNull(data.getString(S1MiniProtocol.KEY_PROMPT)),
+                    prompt = requireNotNull(data.getString(S1MiniProtocol.KEY_PROMPT)).toByteArray(),
                     contextSize = data.getInt(S1MiniProtocol.KEY_CONTEXT_SIZE),
                     maxNewTokens = data.getInt(S1MiniProtocol.KEY_MAX_NEW_TOKENS),
                     threads = data.getInt(S1MiniProtocol.KEY_THREADS),
@@ -67,36 +77,29 @@ class S1MiniService : Service() {
                 replyTo.send(Message.obtain(null, S1MiniProtocol.MSG_RESULT).apply {
                     this.data = Bundle().apply {
                         putLong(S1MiniProtocol.KEY_REQUEST_ID, requestId)
-                        putString(S1MiniProtocol.KEY_TEXT, result.getOrElse(0) { "" })
-                        putString(S1MiniProtocol.KEY_METRICS, result.getOrElse(1) { "{}" })
+                        putString(S1MiniProtocol.KEY_TEXT, result[0].decodeToString())
+                        putString(S1MiniProtocol.KEY_METRICS, result[1].decodeToString())
                     }
                 })
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
+                ensureActive()
                 Log.e("S1MiniService", "S1-mini cleanup failed (${error.javaClass.simpleName})")
-                runCatching {
-                    replyTo.send(Message.obtain(null, S1MiniProtocol.MSG_ERROR).apply {
-                        this.data = Bundle().apply {
-                            putLong(S1MiniProtocol.KEY_REQUEST_ID, requestId)
-                            putString(
-                                S1MiniProtocol.KEY_ERROR_CATEGORY,
-                                when (error) {
-                                    is OutOfMemoryError -> "out_of_memory"
-                                    is IllegalArgumentException -> "invalid_request"
-                                    is RuntimeException -> error.message
-                                        ?.takeIf { it.matches(Regex("[a-z0-9_]+")) }
-                                        ?: "native_failure"
-                                    else -> "native_failure"
-                                }
-                            )
-                        }
-                    })
-                }
+                replyError(when (error) {
+                    is OutOfMemoryError -> "out_of_memory"
+                    is IllegalArgumentException -> "invalid_request"
+                    is RuntimeException -> error.message
+                        ?.takeIf { it.matches(Regex("[a-z0-9_]+")) }
+                        ?: "native_failure"
+                    else -> "native_failure"
+                })
             } finally {
                 activeJob.compareAndSet(this.coroutineContext[Job], null)
             }
         }
+        // Also answers a client whose job was cancelled before it started.
+        job.invokeOnCompletion { if (it is CancellationException) replyError("cancelled") }
         activeJob.set(job)
         job.start()
     }
@@ -106,6 +109,7 @@ class S1MiniService : Service() {
         scope.launch {
             val backends = runCatching {
                 S1MiniNative.availableBackends(applicationInfo.nativeLibraryDir)
+                    .map { it.decodeToString() }.toTypedArray()
             }.getOrDefault(emptyArray())
             replyTo.send(Message.obtain(null, S1MiniProtocol.MSG_BACKENDS).apply {
                 data = Bundle().apply { putStringArray(S1MiniProtocol.KEY_BACKENDS, backends) }
@@ -116,17 +120,16 @@ class S1MiniService : Service() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         if (level >= TRIM_MEMORY_RUNNING_LOW) {
-            S1MiniNative.cancel()
-            activeJob.getAndSet(null)?.cancel()
+            cancelActive()
             scope.launch { unloadRunnable.run() }
         }
     }
 
     override fun onDestroy() {
-        S1MiniNative.cancel()
-        activeJob.getAndSet(null)?.cancel()
-        S1MiniNative.unload()
-        scope.cancel()
+        cancelActive()
+        // Not on the main thread, which would wait for the running cleanup. Cancelling the scope
+        // could drop this unload.
+        scope.launch { S1MiniNative.unload() }
         super.onDestroy()
     }
 }

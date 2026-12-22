@@ -16,8 +16,6 @@ your device. Record or import two or three typical passages, check the words
 spoken, and compare speed, word error rate and sampled app RAM. Then test your
 preferred model in ordinary dictation. See the [comparison guide](model-comparison.md).
 
-Harper English cleanup is optional and off by default. Turn off **Enable Harper cleanup** in the cleanup settings to bypass it; existing beta preferences are preserved. It requires no model download. See the [Harper removal guide](harper-removal.md) for removing its code and native dependency from a future release.
-
 ### App updates and Obtainium
 
 <p align="center">
@@ -66,7 +64,7 @@ Slovak and your selected model (for example Parakeet Ultra) for English.
 2. Turn on **Pick the model by language** (in Model Options, above the model
    list). The switch is greyed out until the Slovak model is downloaded.
 3. Start dictation. An **SK | EN** button appears under the model name:
-   - **SK** uses Parakeet TDT V3 Slovak. English cleanup (Harper, S1) is skipped.
+   - **SK** uses Parakeet TDT V3 Slovak. English cleanup (S1) is skipped.
    - **EN** uses your selected model. English cleanup runs if you turned it on.
 4. Tap SK or EN before you speak or while you speak. The model name under the
    waveform changes to the model that will be used. Your choice is remembered
@@ -106,6 +104,17 @@ models (TDT V3, Orukeet, Ultra and the Slovak model):
   ABC button for letter keys. Dictation keeps running while you edit, and it
   also continues at the new cursor if you move the cursor or edit the field.
 
+**Stop dictation when leaving the text field** is in **Recording options**.
+It applies to the keyboard only. When on, tapping anywhere outside the keyboard
+(an app's Send button, the text field itself, another app), switching apps or
+locking the screen stops dictation and keeps the live text already shown; there
+is no final transcription pass, so with a model without live text nothing is
+inserted. It then switches back to your previous keyboard, as a finished
+dictation does, so the next text field does not start dictation. A tap while a
+stopped recording is still being processed does not discard it when no text is
+shown yet; once text is shown, the tap keeps that text.
+Off by default.
+
 The [model guide](model-guide.md#live-text-at-pauses) describes both in detail,
 together with **Retranscribe the whole recording at the end**, **Keep two
 models loaded** and **Latin letters only**.
@@ -120,6 +129,20 @@ new lines go only into multi-line fields, and email, web address, number and
 phone fields get no commands. Audio history keeps the words as spoken. See the
 [voice command spec](specs/voice-commands-field-formatting.md) for the full
 phrase table.
+
+Each language has a table with the built-in phrases on the left. Type your own
+phrase on the right to replace one, for example "koma" instead of "comma", or
+several separated by commas ("koma, comma") to keep both. An empty field keeps
+the built-in phrase. Below each table, **Your own mappings** has three slots for
+a phrase and the text it types, for example "smiley" → ":)". A single
+punctuation mark such as ";" attaches to the word before it. Pick words your
+model recognizes reliably and that you would not otherwise dictate; say
+"literal" ("doslova" in Slovak) before one to type it instead. Mapped text is
+inserted exactly as you typed it, whatever the field's capitalization. A period,
+comma or question mark after mapped words stays; after a symbol or emoticon it is
+dropped. Like the commands, mappings do not work in email, web address, number,
+phone, date or password fields. To fix misheard
+ordinary words, use **Personal vocabulary**.
 
 ## Theme
 
@@ -150,7 +173,7 @@ Expiry is checked during app use and by a periodic Android job. Android may dela
 
 ## Popup and recording UI
 
-The recognition UI shows the selected model and a scrolling waveform driven directly by microphone amplitude. Under **Advanced**, enable **Unobtrusive recognizer popup (beta)** to move the speech-recognition activity near the bottom and remove background dimming. It does not change the voice keyboard layout or recognition engine.
+The recognition UI shows the selected model and a scrolling waveform driven directly by microphone amplitude. Under **Advanced**, enable **Unobtrusive recognizer popup (beta)** to move the speech-recognition activity near the bottom and remove background dimming. It does not change the voice keyboard layout or recognition engine. Leaving the popup (Home, screen lock, another app) finishes the dictation and returns the text; Back cancels it.
 
 The voice keyboard uses a compact bar waveform beside finish and cancel controls.
 It hides provisional text while recording. The separate recognition activity
@@ -162,14 +185,11 @@ This Android emulator UI fixture illustrates the panel, not an actual dictation.
 
 ### Transcript Cleanup layout
 
-Open **Transcript Cleanup** for separate **Basic text cleanup** and **AI rewrite**
-cards. Basic cleanup uses Harper for English spacing and capitalization without
-a model download. AI rewrite uses optional S1-mini and can change wording.
-The before/after example and expandable explanations show what each option does.
-For ASR4ALL, built-in PCEC already formats text, so S1-mini is skipped while its
-preference is preserved for other models. Basic cleanup remains independent.
+Open **Transcript Cleanup** for the **AI rewrite** card. AI rewrite uses
+optional S1-mini and can change wording. The expandable explanations show what
+it does. For ASR4ALL, built-in PCEC already formats text, so S1-mini is skipped
+while its preference is preserved for other models.
 
-<img src="screenshots/v1.4.7/cleanup-basic.png" alt="Basic text cleanup with an example and English-language confirmation" width="280">
 <img src="screenshots/v1.4.7/cleanup-rewrite.png" alt="AI rewrite download and preferences" width="280">
 
 Captured from the release interface in the Android emulator.

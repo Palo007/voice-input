@@ -1,5 +1,9 @@
 package org.futo.voiceinput
 
+import android.text.InputType
+import org.futo.voiceinput.commands.FieldProfile
+import org.futo.voiceinput.commands.LastDictationMemory
+import org.futo.voiceinput.commands.VoiceCommandOptions
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -25,8 +29,9 @@ class ImeInsertionSessionTest {
             return true
         }
         override fun finishComposition(): Boolean { composingStart = -1; composingEnd = -1; return true }
-        override fun textBeforeCursor(max: Int): String? =
-            if (available) text.substring(maxOf(0, minOf(start, end) - max), minOf(start, end)) else null
+        override fun composeRange(start: Int, end: Int): Boolean { composingStart = start; composingEnd = end; return true }
+        /** What a tap by the user does, without telling the session. */
+        fun moveTo(cursor: Int) { start = cursor; end = cursor }
         var rangeReplacements = 0
         override fun replaceRange(start: Int, end: Int, text: String, cursor: Int): Boolean {
             writes++
@@ -86,14 +91,18 @@ class ImeInsertionSessionTest {
         assertEquals("hello", editor.text)
     }
 
-    @Test fun lostCompositionWithUnchangedTextNeverDuplicatesFinal() {
+    @Test fun lostCompositionWithUnchangedTextAddsOnlyTheRest() {
         val editor = Editor()
         val session = ImeInsertionSession(editor)
         assertTrue(session.partial("hello"))
         editor.finishComposition()
         session.selectionChanged(5, 5, -1, -1)
-        assertFalse(session.finish("hello world", "en"))
+        assertFalse(session.partial("hello world"))
         assertEquals("hello", editor.text)
+        assertTrue(session.finish("hello world", "en"))
+        assertEquals("hello world", editor.text)
+        assertFalse(session.finish("hello world", "en"))
+        assertEquals("hello world", editor.text)
     }
 
     @Test fun spacingUsesCurrentContextAroundTheWholeReplacement() {
@@ -127,14 +136,14 @@ class ImeInsertionSessionTest {
         assertEquals("abcdefxyz", editor.text)
     }
 
-    @Test fun cursorMovementAndUserEditsArePreservedWithoutWaitingForNotifications() {
+    @Test fun afterCursorMovementAndUserEditsTheRestGoesInAtTheCursorWithoutWaitingForNotifications() {
         for (moveCursor in listOf(true, false)) {
             val editor = Editor()
             val session = ImeInsertionSession(editor)
             assertTrue(session.partial("hello"))
-            if (moveCursor) { editor.start = 0; editor.end = 0 } else editor.text = "other"
-            assertFalse(session.finish("hello world", "en"))
-            assertEquals(if (moveCursor) "hello" else "other", editor.text)
+            if (moveCursor) editor.moveTo(0) else editor.text = "other"
+            assertTrue(session.finish("hello world", "en"))
+            assertEquals(if (moveCursor) "world hello" else "other world", editor.text)
         }
     }
 
@@ -357,30 +366,31 @@ class ImeInsertionSessionTest {
         assertEquals("hello there", editor.text)
     }
 
-    @Test fun editWithoutOwnershipStillAppliesButDoesNotRevive() {
+    @Test fun editAfterALostCompositionAppliesAndNewerTextFollows() {
         val editor = Editor()
         val session = ImeInsertionSession(editor)
         assertTrue(session.partial("hello"))
+        editor.moveTo(2)
         session.selectionChanged(2, 2, 0, 5)
-        editor.start = 5; editor.end = 5
+        editor.moveTo(5)
         assertTrue(session.edit(DictationEdit.DeleteCharacter) { })
         assertEquals("hell", editor.text)
-        assertFalse(session.finish("hello world", "en"))
-        assertEquals("hell", editor.text)
+        assertTrue(session.finish("world", "en"))
+        assertEquals("hell world", editor.text)
     }
 
-    @Test fun cursorMovedByTheUserAfterAnEditEndsOwnership() {
+    @Test fun cursorMovedByTheUserAfterAnEditTakesDictationAlong() {
         val editor = Editor("abc")
-        val session = ImeInsertionSession(editor)
+        val session = ImeInsertionSession(editor, freezeLiveText = { true })
         assertTrue(session.partial("hello"))
         assertTrue(session.edit(DictationEdit.Space) { })
         assertEquals("abc hello ", editor.text)
-        // Our own late notifications are fine; the user's tap elsewhere is not.
         session.selectionChanged(9, 9, -1, -1)
         session.selectionChanged(10, 10, -1, -1)
-        session.selectionChanged(2, 2, -1, -1)
-        assertFalse(session.partial("more"))
-        assertEquals("abc hello ", editor.text)
+        editor.moveTo(3)
+        session.selectionChanged(3, 3, -1, -1)
+        assertTrue(session.partial("more"))
+        assertEquals("abc more hello ", editor.text)
     }
 
     @Test fun dictationGoesOnAtTheEndAfterTheUserDeletesAnEarlierWord() {
@@ -417,13 +427,219 @@ class ImeInsertionSessionTest {
         assertEquals("one two three", editor.text)
     }
 
-    @Test fun cursorMoveWithoutFreezingStillEndsTheSession() {
+    @Test fun cursorMoveWithoutFreezingHoldsLiveTextBackAndInsertsTheRestAtTheEnd() {
         val editor = Editor()
         val session = ImeInsertionSession(editor, freezeLiveText = { false })
         assertTrue(session.partial("one three"))
+        editor.moveTo(4)
         session.selectionChanged(4, 4, -1, -1)
         assertFalse(session.partial("one three two"))
         assertEquals("one three", editor.text)
+        assertEquals(-1, editor.composingStart)
+        assertTrue(session.finish("one three two", "en"))
+        assertEquals("one two three", editor.text)
+        assertFalse(session.finish("one three two", "en"))
+        assertEquals("one two three", editor.text)
+    }
+
+    @Test fun afterACursorMoveAChangedStartOfTheResultIsRefused() {
+        for (result in listOf("won three two", "one threes", "one")) {
+            val editor = Editor()
+            val session = ImeInsertionSession(editor)
+            assertTrue(session.partial("one three"))
+            editor.moveTo(4)
+            assertFalse(session.finish(result, "en"))
+            assertFalse(session.finish("one three two", "en"))
+            assertEquals("one three", editor.text)
+        }
+    }
+
+    @Test fun afterACursorMoveAResultWithoutNewTextChangesNothing() {
+        val editor = Editor()
+        val session = ImeInsertionSession(editor)
+        assertTrue(session.partial("one three"))
+        editor.moveTo(4)
+        assertTrue(session.finish("one three", "en"))
+        assertEquals("one three", editor.text)
+    }
+
+    @Test fun aFailedWriteOfTheRestIsNotRetriedWithTheWholeText() {
+        val editor = Editor()
+        val session = ImeInsertionSession(editor)
+        assertTrue(session.partial("one three"))
+        editor.moveTo(4)
+        editor.accepts = false
+        assertFalse(session.finish("one three two", "en"))
+        editor.accepts = true
+        assertFalse(session.finish("one three two", "en"))
+        assertEquals("one three", editor.text)
+    }
+
+    @Test fun oneReadWithoutOffsetsDoesNotLoseTheRest() {
+        val editor = Editor()
+        val session = ImeInsertionSession(editor)
+        assertTrue(session.partial("hello"))
+        editor.extracted = false
+        assertTrue(session.finish("hello world", "en"))
+        assertEquals("hello world", editor.text)
+    }
+
+    @Test fun halfANumberIsNotInsertedAfterACursorMove() {
+        val field = FieldProfile.from(InputType.TYPE_CLASS_NUMBER, 0)
+        val options = VoiceCommandOptions(enabled = false, destructive = false)
+        val editor = Editor()
+        val session = ImeInsertionSession(editor, automaticSpacing = false, formatting = InsertionFormatting(
+            field, { options }, LastDictationMemory(), ImeEditorKey("app", 1, 1)))
+        assertTrue(session.partial("12", "en"))
+        editor.moveTo(0)
+        assertFalse(session.finish("12 34", "en"))
+        assertEquals("12", editor.text)
+    }
+
+    @Test fun holdsTextOnlyAfterLiveTextReachedTheField() {
+        val editor = Editor()
+        val session = ImeInsertionSession(editor)
+        assertFalse(session.holdsText)
+        editor.accepts = false
+        assertFalse(session.partial("hello"))
+        assertTrue(session.edit(DictationEdit.MoveCursor(forward = true)) { })
+        assertFalse(session.holdsText)
+        editor.accepts = true
+        assertTrue(session.partial("hello"))
+        assertTrue(session.holdsText)
+        assertTrue(session.edit(DictationEdit.MoveCursor(forward = false)) { })
+        assertTrue(session.holdsText)
+    }
+
+    @Test fun livePartialsMayChangeTheirLastPart() {
+        val editor = Editor("Note:  end", 6)
+        val session = ImeInsertionSession(editor)
+        for (text in listOf("one two tree", "one two", "one two three four", "one too")) {
+            assertTrue(session.partial(text))
+            assertEquals("Note: $text end", editor.text)
+        }
+        assertTrue(session.finish("one two three", "en"))
+        assertEquals("Note: one two three end", editor.text)
+    }
+
+    @Test fun livePartialsAfterAnEditReplaceOnlyTheirOwnText() {
+        val editor = Editor()
+        val session = ImeInsertionSession(editor)
+        assertTrue(session.partial("one two"))
+        assertTrue(session.edit(DictationEdit.Period) { })
+        for (text in listOf("Tree for", "Three", "Three four five")) {
+            assertTrue(session.partial(text))
+            assertEquals("one two. $text", editor.text)
+        }
+        assertTrue(session.finish("Three four", "en"))
+        assertEquals("one two. Three four", editor.text)
+    }
+
+    @Test fun oddOrLateSelectionReportsAreCheckedAgainstTheField() {
+        val editor = Editor("ab")
+        val session = ImeInsertionSession(editor, automaticSpacing = false)
+        assertTrue(session.partial("one"))
+        // Wrong composing ranges and a stale cursor, while the field still holds the live text.
+        session.selectionChanged(5, 5, 0, 5)
+        session.selectionChanged(2, 2, -1, -1)
+        editor.extracted = false
+        session.selectionChanged(4, 4, -1, -1)
+        editor.extracted = true
+        assertTrue(session.partial("one two"))
+        assertEquals("abone two", editor.text)
+    }
+
+    @Test fun restartWithANewConnectionKeepsLiveTextThatIsStillInPlace() {
+        val old = Editor()
+        val key = ImeEditorKey("editor", 1, 1)
+        var resets = 0
+        val lifecycle = ImeInputSessionLifecycle { resets++ }
+        lifecycle.startInput(key, old, restarting = false)
+        assertTrue(lifecycle.startView(old, old, automaticSpacing = true))
+        val session = checkNotNull(lifecycle.insertion)
+        assertTrue(session.partial("hello"))
+        val before = resets
+        val new = Editor("hello")
+        lifecycle.startInput(key, new, restarting = true)
+        assertFalse(lifecycle.startView(new, new, automaticSpacing = true))
+        assertSame(session, lifecycle.insertion)
+        assertEquals(before, resets)
+        assertTrue(session.finish("hello world", "en"))
+        assertEquals("hello world", new.text)
+        assertEquals("hello", old.text)
+    }
+
+    @Test fun restartWithANewConnectionEndsTheSessionWhenLiveTextIsNotInPlace() {
+        val refusing = object : Editor("hello") {
+            override fun composeRange(start: Int, end: Int) = false
+        }
+        for (new in listOf(Editor(""), Editor("hello", 2), Editor("other"), refusing)) {
+            val old = Editor()
+            val key = ImeEditorKey("editor", 1, 1)
+            val lifecycle = ImeInputSessionLifecycle { }
+            lifecycle.startInput(key, old, restarting = false)
+            assertTrue(lifecycle.startView(old, old, automaticSpacing = true))
+            val session = checkNotNull(lifecycle.insertion)
+            assertTrue(session.partial("hello"))
+            val text = new.text
+            lifecycle.startInput(key, new, restarting = true)
+            assertTrue(lifecycle.startView(new, new, automaticSpacing = true))
+            assertFalse(session.finish("hello world", "en"))
+            assertEquals(text, new.text)
+            assertEquals("hello", old.text)
+        }
+    }
+
+    @Test fun spacesFollowTheCharactersAroundTheInsertion() {
+        val cases = listOf(
+            "100%|" to "100% word", "5\u20AC|" to "5\u20AC word", "wait\u2026|" to "wait\u2026 word",
+            "\uD83D\uDE00|" to "\uD83D\uDE00 word", "\u2764\uFE0F|" to "\u2764\uFE0F word",
+            "\uD83D\uDC4D\uD83C\uDFFD|" to "\uD83D\uDC4D\uD83C\uDFFD word",
+            "\u201Eahoj\u201C|" to "\u201Eahoj\u201C word", "\u201Eahoj|\u201C" to "\u201Eahoj word\u201C",
+            "\u201C|" to "\u201Cword", "he said|\u201Chi\u201D" to "he said word \u201Chi\u201D",
+            "a/|" to "a/word", "@|" to "@word"
+        )
+        for ((context, expected) in cases) {
+            val editor = Editor(context.replace("|", ""), context.indexOf('|'))
+            assertTrue(ImeInsertionSession(editor).finish("word", "en"))
+            assertEquals(expected, editor.text)
+        }
+        // A currency sign before a number belongs to it.
+        val price = Editor("$")
+        assertTrue(ImeInsertionSession(price).finish("5", "en"))
+        assertEquals("$5", price.text)
+    }
+
+    @Test fun periodKeepsTheSpaceBeforeTheNextWord() {
+        val editor = Editor()
+        val session = ImeInsertionSession(editor, freezeLiveText = { true })
+        assertTrue(session.partial("one three"))
+        editor.moveTo(4)
+        session.selectionChanged(4, 4, -1, -1)
+        assertTrue(session.partial("two"))
+        assertEquals("one two three", editor.text)
+        editor.moveTo(8)
+        assertTrue(session.edit(DictationEdit.Period) { })
+        assertEquals("one two. three", editor.text)
+        for ((context, expected) in listOf("3|5" to "3.5", "example|com" to "example.com")) {
+            val plain = Editor(context.replace("|", ""), context.indexOf('|'))
+            assertTrue(ImeInsertionSession(plain).edit(DictationEdit.Period) { })
+            assertEquals(expected, plain.text)
+        }
+    }
+
+    @Test fun lowercaseChangesASlovakWordI() {
+        val editor = Editor()
+        val session = ImeInsertionSession(editor)
+        assertTrue(session.partial("on prišiel. I", "sk"))
+        assertTrue(session.edit(DictationEdit.Lowercase) { })
+        assertEquals("on prišiel. i", editor.text)
+    }
+
+    @Test fun editsReplaceASelectionWithoutOffsets() {
+        val editor = Editor("keep this text", 5, 9).apply { extracted = false }
+        assertTrue(ImeInsertionSession(editor).edit(DictationEdit.DeleteWord) { })
+        assertEquals("keep  text", editor.text)
     }
 
     @Test fun editAfterACursorMoveKeepsDictating() {
@@ -508,14 +724,16 @@ class ImeInsertionSessionTest {
         assertEquals("one two three four", editor.text)
     }
 
-    @Test fun noOpEditStillNoticesACursorMove() {
+    @Test fun dictationFollowsACursorMoveAfterANoOpEdit() {
         val editor = Editor("all small")
-        val session = ImeInsertionSession(editor)
+        val session = ImeInsertionSession(editor, freezeLiveText = { true })
         assertTrue(session.partial("words"))
         assertTrue(session.edit(DictationEdit.Lowercase) { })
         assertEquals("all small words", editor.text)
+        editor.moveTo(3)
         session.selectionChanged(3, 3, -1, -1)
-        assertFalse(session.partial("more"))
+        assertTrue(session.partial("more"))
+        assertEquals("all more small words", editor.text)
     }
 
     @Test fun lowercaseWithoutOffsetsOnlyRewritesNearbyText() {

@@ -1,5 +1,7 @@
 package org.futo.voiceinput.parakeet
 
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.futo.voiceinput.backend.SpeechBackend
 import org.futo.voiceinput.backend.StreamingSpeechBackend
@@ -25,6 +27,19 @@ class ParakeetBackendTest {
         assertTrue(backend !is StreamingSpeechBackend)
 
         backend.close()
+        assertTrue(decoder.closed)
+    }
+
+    @Test
+    fun cancelledCallerStillReleasesTheDecoder() = runBlocking {
+        val decoder = FakeParakeetDecoder()
+        val backend = ParakeetBackend(decoderFactory = { decoder }, decoder = decoder)
+
+        launch {
+            coroutineContext[Job]!!.cancel()
+            backend.close()
+        }.join()
+
         assertTrue(decoder.closed)
     }
 

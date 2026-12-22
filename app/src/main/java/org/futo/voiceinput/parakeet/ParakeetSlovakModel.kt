@@ -2,8 +2,8 @@ package org.futo.voiceinput.parakeet
 
 import org.futo.voiceinput.recognition.PerformanceClass
 import org.futo.voiceinput.recognition.RecognitionModel
-import org.futo.voiceinput.recognition.RecognitionModelArtifact
 import org.futo.voiceinput.recognition.TranscriptionBehavior
+import org.futo.voiceinput.recognition.huggingFaceArtifact
 
 /**
  * KInIT's Slovak fine-tune of Parakeet TDT 0.6B V3, loaded through the shared Sherpa-ONNX
@@ -35,6 +35,8 @@ object ParakeetSlovakModel {
         transcription = TranscriptionBehavior.FINAL_ONLY,
         recognitionLanguages = "Slovak (other languages, including English, may be less accurate)",
         performanceClass = PerformanceClass.DEMANDING,
+        detectsLanguage = true,
+        infoUrl = "https://huggingface.co/kinit/parakeet-tdt-0.6b-v3-sk",
         artifacts = listOf(
             artifact("encoder.int8.onnx", 652_282_294, "d487c474a6de1a783c7198303088bcff0b200f31f953fdd5192fffd4a0ce0039"),
             artifact("decoder.int8.onnx", 11_845_275, "3a3dbd37acd24dad2f1a712743dcdcb0d60c013033273847c194d7d0464a6bf5"),
@@ -45,10 +47,5 @@ object ParakeetSlovakModel {
     )
 
     private fun artifact(name: String, size: Long, hash: String) =
-        RecognitionModelArtifact(
-            name = name,
-            url = "https://huggingface.co/$repository/resolve/$revision/$name?download=true",
-            sizeBytes = size,
-            sha256 = hash
-        )
+        huggingFaceArtifact(repository, revision, name, size, hash)
 }

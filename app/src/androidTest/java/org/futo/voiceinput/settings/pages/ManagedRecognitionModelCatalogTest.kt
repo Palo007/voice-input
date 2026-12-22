@@ -124,16 +124,13 @@ class ManagedRecognitionModelCatalogTest {
         compose.onNodeWithText("Selected: Orukeet").assertIsDisplayed()
         compose.onNodeWithText("Model size:", substring = true).assertExists()
         compose.onNodeWithText("Low latency").assertDoesNotExist()
-        compose.onNodeWithText("Moonshine Small").assertDoesNotExist()
         toggleFamily("Orukeet")
         compose.onNodeWithText("Selected: Orukeet")
             .assertIsDisplayed()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
         compose.onNodeWithText("Model size:", substring = true).assertDoesNotExist()
         toggleFamily("Nemotron")
-        toggleFamily("Moonshine")
         compose.onNodeWithText("Low latency").assertExists()
-        compose.onNodeWithText("Moonshine Small").assertExists()
         assertEquals("orukeet", runBlocking { compose.activity.dataStore.data.first()[SPEECH_BACKEND.key] })
         assertEquals(emptyList<Intent>(), launches)
     }
@@ -142,27 +139,27 @@ class ManagedRecognitionModelCatalogTest {
     fun savedVariantStartsOpenAndStaysIdentifiableWhenCollapsed() {
         runBlocking {
             compose.activity.dataStore.edit {
-                it[SPEECH_BACKEND.key] = "moonshine"
-                it[MOONSHINE_MODEL_VARIANT.key] = "medium"
+                it[SPEECH_BACKEND.key] = "nemotron"
+                it[NEMOTRON_PROFILE.key] = "accuracy"
             }
         }
         showCatalog()
-        compose.onNodeWithText("Moonshine Medium").assertExists()
-        compose.onNodeWithText("Selected: Moonshine Medium").assertIsDisplayed()
-        compose.onNodeWithText("Low latency").assertDoesNotExist()
-        toggleFamily("Moonshine")
-        compose.onNodeWithText("Moonshine Medium").assertDoesNotExist()
-        compose.onNodeWithText("Selected: Moonshine Medium").assertIsDisplayed()
-        assertEquals("medium", runBlocking {
-            compose.activity.dataStore.data.first()[MOONSHINE_MODEL_VARIANT.key]
+        compose.onNodeWithText("Accuracy").assertExists()
+        compose.onNodeWithText("Selected: Nemotron • Accuracy").assertIsDisplayed()
+        compose.onNodeWithText("Parakeet Redux").assertDoesNotExist()
+        toggleFamily("Nemotron")
+        compose.onNodeWithText("Accuracy").assertDoesNotExist()
+        compose.onNodeWithText("Selected: Nemotron • Accuracy").assertIsDisplayed()
+        assertEquals("accuracy", runBlocking {
+            compose.activity.dataStore.data.first()[NEMOTRON_PROFILE.key]
         })
     }
 
     @Test
     fun downloadRemainsAvailableAfterOpeningAFamily() {
         showCatalog()
-        toggleFamily("Moonshine")
-        compose.onNodeWithText("Moonshine Small").performScrollTo().performClick()
+        toggleFamily("Nemotron")
+        compose.onNodeWithText("Balanced").performScrollTo().performClick()
         assertEquals(1, launches.size)
         assertEquals("orukeet", runBlocking { compose.activity.dataStore.data.first()[SPEECH_BACKEND.key] })
     }

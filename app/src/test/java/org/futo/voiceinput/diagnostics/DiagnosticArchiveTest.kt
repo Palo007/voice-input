@@ -14,7 +14,7 @@ import kotlinx.serialization.json.jsonPrimitive
 class DiagnosticArchiveTest {
     @get:Rule val temporary = TemporaryFolder()
 
-    @Test fun `S1 speculation counters survive the public privacy projection without native messages`() {
+    @Test fun `historical S1 draft counters survive the public privacy projection without native messages`() {
         val metrics = """[{"draftedTokens":9,"acceptedDraftTokens":7,"decodeCalls":4,"ngramPoolBytes":8192,"unknown":"Avery cobalt orchard","threads":"private message"}]"""
         val source = """{"nativeMetricsJson":${JsonPrimitive(metrics)}}"""
         val projected = requireNotNull(StandardS1Reports.project(source))

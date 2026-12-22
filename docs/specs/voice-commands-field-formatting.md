@@ -7,7 +7,7 @@ Roadmap item #2 in [the feature roadmap](../research/android-offline-asr-feature
 Commands and field formatting are the last step before text reaches the field:
 
 ```text
-recognition → S1 → Harper → personal vocabulary → [commands + field formatting] → ImeInsertionSession
+recognition → S1 → personal vocabulary → [commands + field formatting] → ImeInsertionSession
 ```
 
 - They run inside `ImeInsertionSession` because they need the field type and the text before the cursor. `DictationFormatter` (pure Kotlin) decides; the session applies the result with its existing ownership checks.
@@ -35,14 +35,21 @@ Matching ignores case and punctuation that the recognizer attached to the words 
 
 **Literal words.** "literal" (Slovak "doslova") before a phrase inserts the phrase as text: "a literal new line of products" → "a new line of products". Commands that are off are always plain text.
 
+**Replaced phrases and own mappings.** Settings > Voice commands lets each language replace a command's built-in phrase (comma-separated for several) and add three phrase → text mappings.
+
+- Mapped text is inserted as typed: field capitalization does not change it.
+- A single punctuation mark (`.,;:!?…`) attaches to the word before it and replaces a recognizer-added mark there.
+- After mapped text with letters or digits the recognizer's punctuation is kept ("my mail?" → `me@example.com?`). After symbols and short emoticons (`:)`, `:D`, `<3`) it is dropped.
+- Mappings apply only where commands do (see [Field types](#field-types)).
+
 ## Spacing and capitalization
 
 - Punctuation attaches to the word before it: spaces and one recognizer-added `.` or `,` before it are replaced ("Hello. Comma" → "Hello,"). Recognizer punctuation right after the command is dropped. One space follows when more text follows.
 - At the start of a dictation, punctuation attaches to the field text: spaces before the cursor and one trailing `.` or `,` are removed, as the existing `?` editing button does ("Hello." + "comma and more" → "Hello, and more").
 - A new line or paragraph removes spaces before it. Text after it starts without a space.
-- After `.`, `?`, `!`, a new line or paragraph, the next letter is capitalized. After `,` or `:`, a plainly capitalized next word is lowercased.
+- After `.`, `?`, `!`, a new line or paragraph, the next letter is capitalized. After `,` or `:`, a plainly capitalized next word is lowercased only if the recognizer ended a sentence at the command.
 - At the cursor: if the field text before it ends a sentence (or is empty) and the field asks for sentence capitals, a first word without capitals is capitalized ("iPhone" is kept). A capital after text that continues a sentence is kept, because it may be a name; the Aa→a button fixes it.
-- "Plainly capitalized" uses the lowercase button's rule: one capital, at the start; "I", "USA", "iPhone", "O'Brien" are kept.
+- "Plainly capitalized" uses the lowercase button's rule: one capital, at the start; "I" (not in Slovak), "USA", "iPhone", "O'Brien" are kept.
 - `TYPE_TEXT_FLAG_CAP_CHARACTERS` uppercases everything; `TYPE_TEXT_FLAG_CAP_WORDS` capitalizes each word.
 
 ## Field types
@@ -52,9 +59,9 @@ Matching ignores case and punctuation that the recognizer attached to the words 
 | Text, single line | yes; new line and new paragraph are dropped | prose rules above |
 | Text, `TYPE_TEXT_FLAG_MULTI_LINE` | yes | prose rules above |
 | Email address (incl. web) | no | lowercase; spoken "at", "dot", "underscore", "dash"/"hyphen" (SK "zavináč", "bodka", "podčiarkovník", "pomlčka") become `@ . _ -`; no spaces or commas; no trailing period |
-| URI | no | spoken "dot", "slash", "colon" become `. / :`; no spaces; no trailing period; first letter not capitalized |
-| Number | no | digits only; with `FLAG_SIGNED` a leading `-` ("minus"); with `FLAG_DECIMAL` one separator between digits. Spoken single digits ("five", "päť") become digits. Compound number words ("twenty", "one hundred", "point") are passed on unchanged for the field's own filter, so they never turn into a wrong number |
-| Phone | no | digits and `+ * #` ("plus", "star", "hash"/"pound") |
+| URI | no | spoken "dot", "slash", "colon" become `. / :`, with no spaces, no trailing period and no first capital. Without a spoken symbol it is a search: spaces stay |
+| Number | no | digits only; with `FLAG_SIGNED` a leading `-` ("minus"); with `FLAG_DECIMAL` one separator between digits, written as `.` (a spoken or recognized decimal comma too). Spoken single digits ("five", "päť") become digits. Compound number words ("twenty", "one hundred", "point") are passed on unchanged for the field's own filter, so they never turn into a wrong number |
+| Phone | no | digits and `+ * #` ("plus", "star", "hash"/"pound"); number words that cannot be combined are passed on unchanged |
 | Date/time | no | unchanged |
 | Password (any password variation) | no | unchanged |
 
@@ -72,7 +79,7 @@ Live text (Nemotron, Moonshine, live text at pauses) is a composing region that 
 
 ## Delete that and undo dictation
 
-- With text before the command in the same dictation, "delete that" removes the last sentence of it and "undo dictation" removes all of it.
+- With text before the command in the same dictation, "delete that" removes trailing line breaks and the last sentence of it (a dot before a lowercase word ends no sentence), and "undo dictation" removes all of it.
 - As the first words of a dictation, both remove the previous dictation in this field. The keyboard keeps only the last committed text for the current field, in memory, for five minutes. It deletes it only if the text before the cursor still ends with exactly that text and nothing is selected. Otherwise nothing is deleted.
 - One level only: the deleted dictation cannot be restored by voice.
 
@@ -100,5 +107,5 @@ Field formatting and privacy guardrails are always on.
 2. Single-line "new line": drop (current) or send the editor action?
 3. A dictation continuing a sentence keeps the recognizer's first capital ("I think" + "We should go" → "I think We should go"), to protect names. Lowercase it anyway, like Gboard?
 4. Passwords: insert unchanged (current), including the recognizer's trailing period?
-5. S1 and Harper still run in email, number and password fields before formatting. Skip them there?
+5. S1 still runs in email, number and password fields before formatting. Skip them there?
 6. "period" and "colon" also match everyday words ("grace period", "colon cancer"); the "literal" prefix is the escape. Keep these phrases, or require a pause / sentence end after punctuation words?

@@ -9,6 +9,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
@@ -44,20 +45,17 @@ class AudioHistoryStore(private val root: File) {
             check(!closed)
             require(count in 0..samples.size)
             val bytes = ByteBuffer.allocate(count * 2).order(ByteOrder.LITTLE_ENDIAN)
-            repeat(count) { bytes.putShort(samples[it]) }
+            bytes.asShortBuffer().put(samples, 0, count)
             output.write(bytes.array())
         }
 
         @Synchronized
-        fun finishWriting() {
-            if (closed) return
-            closed = true
-            try { output.fd.sync() } finally { output.close() }
-        }
-
         override fun close() {
             try {
-                finishWriting()
+                if (!closed) {
+                    closed = true
+                    try { output.fd.sync() } finally { output.close() }
+                }
             } finally {
                 synchronized(lock) {
                     if (!released) {
@@ -116,10 +114,16 @@ class AudioHistoryStore(private val root: File) {
 
     fun purge(retentionHours: Int, now: Long = System.currentTimeMillis()) = synchronized(lock) {
         val cutoff = now - retentionHours.coerceIn(1, 720) * 3_600_000L
+        var firstFailure: Exception? = null
         root.listFiles().orEmpty().filter { it.extension == "pcm" }.forEach { file ->
             val createdAt = file.name.substringBefore('-').toLongOrNull() ?: return@forEach
-            if (createdAt <= cutoff || file.length() == 0L) delete(file.nameWithoutExtension)
+            if (createdAt <= cutoff || file.length() == 0L) try {
+                delete(file.nameWithoutExtension)
+            } catch (failure: Exception) {
+                if (firstFailure == null) firstFailure = failure
+            }
         }
+        firstFailure?.let { throw it }
     }
 
     fun delete(id: String): Boolean = synchronized(lock) {
@@ -183,17 +187,11 @@ class AudioHistoryStore(private val root: File) {
     private fun readSamples(id: String): FloatArray {
         val file = audio(id)
         val count = file.length() / 2
-        require(count in 1..Int.MAX_VALUE.toLong()) { "Recording is empty or too large" }
-        val samples = FloatArray(count.toInt())
-        file.inputStream().buffered().use { input ->
-            for (index in samples.indices) {
-                val low = input.read()
-                val high = input.read()
-                check(low >= 0 && high >= 0) { "Recording was truncated" }
-                samples[index] = ((high shl 8) or low).toShort().toFloat() / 32768f
-            }
-        }
-        return samples
+        require(count in 1..Int.MAX_VALUE / 2L) { "Recording is empty or too large" }
+        val shorts = file.inputStream().use {
+            it.channel.map(FileChannel.MapMode.READ_ONLY, 0, count * 2)
+        }.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        return FloatArray(count.toInt()) { shorts.get(it) / 32768f }
     }
 
     private fun audio(id: String): File {

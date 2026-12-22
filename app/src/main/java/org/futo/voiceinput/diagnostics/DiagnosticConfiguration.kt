@@ -1,6 +1,7 @@
 package org.futo.voiceinput.diagnostics
 
 import kotlinx.serialization.Serializable
+import org.futo.voiceinput.settings.SpeechBackendType
 import java.util.Locale
 
 /** Only effective technical choices belong here; absent values are unavailable, not defaults. */
@@ -26,8 +27,7 @@ data class DiagnosticConfiguration(
     )
 
     companion object {
-        private val runtimes = setOf("parakeet", "orukeet", "parakeet_ultra", "parakeet_sk", "parakeet_unified", "parakeet_redux",
-            "phonon", "whistle", "nemotron", "cohere", "moonshine", "asr4all", "whisper_ggml")
+        private val runtimes = SpeechBackendType.values().map { it.id }.toSet()
         private val revision = Regex("(?:[0-9a-f]{7,64}|[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-sha256)?|[0-9]+(?:\\.[0-9]+){1,3})")
         private val languages = Locale.getISOLanguages().toSet()
         private val countries = Locale.getISOCountries().map { it.lowercase(Locale.ROOT) }.toSet()

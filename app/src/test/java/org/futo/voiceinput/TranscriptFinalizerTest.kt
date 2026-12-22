@@ -11,40 +11,22 @@ import org.junit.rules.TemporaryFolder
 
 class TranscriptFinalizerTest {
     @get:Rule val temporary = TemporaryFolder()
-    @Test fun cleanupPrecedesVocabularyForBothS1SuccessAndFallback() {
+    @Test fun vocabularyAppliesToBothS1SuccessAndFallback() {
         for (s1 in listOf(
-            S1MiniCleanupResult("i met john", true),
-            S1MiniCleanupResult("i met john", false, fallbackCategory = "service_failure")
+            S1MiniCleanupResult("I met john.", true),
+            S1MiniCleanupResult("I met john.", false, fallbackCategory = "service_failure")
         )) {
-            val result = TranscriptFinalizer.finish(s1, "John => Jon", true, true) { text, _ ->
-                assertEquals("i met john", text.toString(Charsets.UTF_8))
-                """{"text":"I met John.","edits":2}""".toByteArray()
-            }
+            val result = TranscriptFinalizer.finish(s1, "John => Jon")
             assertEquals("I met Jon.", result.text)
             assertFalse(result.validEmpty)
         }
     }
 
-    @Test fun disabledAndNonEnglishHarperStillApplyPersonalVocabulary() {
-        for ((enabled, english) in listOf(false to true, true to false)) {
-            val result = TranscriptFinalizer.finish(S1MiniCleanupResult("bonjour john", false),
-                "john => Jon", enabled, english) { _, _ -> error("Native must be bypassed") }
-            assertEquals("bonjour Jon", result.text)
-        }
-    }
-
     @Test fun validEmptyS1OutputStaysEmptyWithoutRevivingRawText() {
-        val result = TranscriptFinalizer.finish(S1MiniCleanupResult("", true, validEmpty = true),
-            "john => Jon", true, true) { _, _ -> error("Empty text needs no native cleanup") }
+        val result = TranscriptFinalizer.finish(S1MiniCleanupResult("", true, validEmpty = true), "john => Jon")
         assertEquals("", result.text)
         assertTrue(result.validEmpty)
-        assertFalse(TranscriptFinalizer.finish(S1MiniCleanupResult("", false), "", false, false).validEmpty)
-    }
-
-    @Test fun unavailableHarperKeepsS1ResultAndVocabulary() {
-        val result = TranscriptFinalizer.finish(S1MiniCleanupResult("Hello john.", true),
-            "john => Jon", true, true) { _, _ -> throw UnsatisfiedLinkError() }
-        assertEquals("Hello Jon.", result.text)
+        assertFalse(TranscriptFinalizer.finish(S1MiniCleanupResult("", false), "").validEmpty)
     }
 
     @Test fun historyStoresSharedResultButPreservesPreviousTranscriptOnCancellationOrFailure() = runBlocking {
@@ -54,9 +36,7 @@ class TranscriptFinalizerTest {
         assertThrows(CancellationException::class.java) {
             runBlocking {
                 store.retranscribe(recording.id) {
-                    TranscriptFinalizer.finish(S1MiniCleanupResult("hello", false), "", true, true) { _, _ ->
-                        throw CancellationException()
-                    }.text
+                    throw CancellationException()
                 }
             }
         }
@@ -66,14 +46,12 @@ class TranscriptFinalizerTest {
         }
         assertEquals("Previous text", store.transcript(recording.id))
         val final = store.retranscribe(recording.id) {
-            TranscriptFinalizer.finish(S1MiniCleanupResult("i met john", false), "John => Jon", true, true) { _, _ ->
-                """{"text":"I met John.","edits":2}""".toByteArray()
-            }.text
+            TranscriptFinalizer.finish(S1MiniCleanupResult("I met john.", false), "John => Jon").text
         }
         assertEquals("I met Jon.", final)
         assertEquals(final, store.transcript(recording.id))
         store.retranscribe(recording.id) {
-            TranscriptFinalizer.finish(S1MiniCleanupResult("", true, validEmpty = true), "", true, true).text
+            TranscriptFinalizer.finish(S1MiniCleanupResult("", true, validEmpty = true), "").text
         }
         assertEquals("", store.transcript(recording.id))
     }

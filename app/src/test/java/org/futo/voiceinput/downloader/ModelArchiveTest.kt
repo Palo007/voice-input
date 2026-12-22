@@ -73,7 +73,7 @@ class ModelArchiveTest {
         downloadModelArchive(client, archive, saved, target, "model", listOf(artifact))
         assertEquals(listOf(null, "bytes=$retained-"), requests)
         org.junit.Assert.assertArrayEquals(contents, target.resolve("model.bin").readBytes())
-        assertTrue("Successful installation removes the saved archive", !saved.exists())
+        assertTrue("The packed file stays until activation", saved.exists())
     }
 
     @Test
@@ -110,12 +110,11 @@ class ModelArchiveTest {
         val archive = artifact.copy(name = "model.tar.bz2", sizeBytes = bytes.size.toLong(), sha256 = sha256(bytes))
         val client = OkHttpClient.Builder().addInterceptor { error("Saved archive must not be downloaded again") }.build()
         assertThrows(IllegalArgumentException::class.java) {
-            downloadModelArchive(client, archive, saved, target, "model", listOf(artifact.copy(sha256 = "0".repeat(64))))
+            downloadModelArchive(client, archive, saved, target, "model", listOf(artifact.copy(sizeBytes = 6)))
         }
         assertEquals(bytes.size.toLong(), saved.length())
         downloadModelArchive(client, archive, saved, target, "model", listOf(artifact))
         assertEquals("valid", target.resolve("model.bin").readText())
-        assertTrue(!saved.exists())
 
         saved.writeBytes(bytes.copyOf().apply { this[0] = (this[0].toInt() xor 1).toByte() })
         assertThrows(IOException::class.java) {
@@ -138,7 +137,7 @@ class ModelArchiveTest {
         }
         extractModelArchive(input, temporaryFolder.root.resolve("buffered"), "model",
             listOf(RecognitionModelArtifact("model.bin", "https://example.com/model",
-                contents.size.toLong(), sha256(contents))), sha256(bytes))
+                contents.size.toLong(), sha256(contents))))
         assertEquals("Compressed input should be read and hashed in blocks", 0, singleByteReads)
     }
 
@@ -150,10 +149,11 @@ class ModelArchiveTest {
         val archive = File(requireNotNull(path))
         val store = RecognitionModelStore(temporaryFolder.root)
         archive.inputStream().buffered().use { input ->
-            extractModelArchive(input, store.modelDirectory(model), requireNotNull(model.archiveRoot),
-                model.artifacts, requireNotNull(model.archive).sha256)
+            extractModelArchive(input, store.stagingDirectory(model), requireNotNull(model.archiveRoot),
+                model.artifacts)
         }
-        org.junit.Assert.assertTrue(store.completeInstall(model))
+        assertTrue(store.validateStaged(model))
+        store.activateStaged(model)
     }
 
     @Test fun installationReportsWorkAfterTransferAndCompletesOnlyAfterValidatedFilesAreInstalled() {
@@ -162,7 +162,7 @@ class ModelArchiveTest {
         val target = temporaryFolder.root.resolve("progress-model")
         val progress = mutableListOf<Float>()
         val artifact = RecognitionModelArtifact("model.bin", "https://example.com/model", contents.size.toLong(), sha256(contents))
-        extractModelArchive(ByteArrayInputStream(bytes), target, "model", listOf(artifact), sha256(bytes)) {
+        extractModelArchive(ByteArrayInputStream(bytes), target, "model", listOf(artifact)) {
             progress += it
             if (it == 1f) assertEquals(sha256(contents), sha256(target.resolve("model.bin").readBytes()))
         }
@@ -172,12 +172,11 @@ class ModelArchiveTest {
         assertTrue(progress.zipWithNext().all { (a, b) -> a <= b })
     }
 
-    @Test fun cancellingUnpackingRetainsTheInstalledModelAndCompleteArchiveForRetry() {
+    @Test fun cancellingUnpackingRemovesPartialFilesAndKeepsTheArchiveForRetry() {
         val contents = ByteArray(512 * 1024).also { java.util.Random(42).nextBytes(it) }
         val bytes = archive("model/model.bin", contents)
         val saved = temporaryFolder.root.resolve("archive.download").apply { writeBytes(bytes) }
-        val target = temporaryFolder.newFolder("cancel-model")
-        target.resolve("model.bin").writeText("previous working model")
+        val target = temporaryFolder.root.resolve("cancel-model")
         val artifact = RecognitionModelArtifact("model.bin", "https://example.com/model", contents.size.toLong(), sha256(contents))
         val packed = artifact.copy(name = "model.tar.bz2", sizeBytes = bytes.size.toLong(), sha256 = sha256(bytes))
         val client = OkHttpClient.Builder().addInterceptor { error("Saved archive must not be downloaded again") }.build()
@@ -186,60 +185,40 @@ class ModelArchiveTest {
                 if (it > 0) throw kotlinx.coroutines.CancellationException("Cancelled")
             })
         }
-        assertEquals("previous working model", target.resolve("model.bin").readText())
+        assertTrue(!target.exists())
         assertTrue(saved.isFile)
-        assertTrue(!temporaryFolder.root.resolve(".cancel-model.download").exists())
         downloadModelArchive(client, packed, saved, target, "model", listOf(artifact))
         assertEquals(sha256(contents), sha256(target.resolve("model.bin").readBytes()))
     }
 
     @Test
-    fun validatesArchiveBeforeReplacingInstalledFiles() {
-        val archive = archive("model/model.bin", "valid".toByteArray())
-        val target = temporaryFolder.newFolder("model")
-        target.resolve("model.bin").writeText("working")
-        val artifact = RecognitionModelArtifact(
-            name = "model.bin",
-            url = "https://example.com/model.tar.bz2",
-            sizeBytes = 5,
-            sha256 = sha256("valid".toByteArray())
-        )
-
-        assertThrows(IllegalArgumentException::class.java) {
-            extractModelArchive(
-                ByteArrayInputStream(archive),
-                target,
-                "model",
-                listOf(artifact),
-                "0".repeat(64)
-            )
-        }
-        assertEquals("working", target.resolve("model.bin").readText())
-
-        extractModelArchive(
-            ByteArrayInputStream(archive),
-            target,
-            "model",
-            listOf(artifact),
-            sha256(archive)
-        )
-        assertEquals("valid", target.resolve("model.bin").readText())
+    fun unpackedFilesWithAWrongHashNeverReplaceTheInstalledModel() {
+        val published = org.futo.voiceinput.phonon.PhononModel.model
+        val model = published.copy(artifacts = listOf(RecognitionModelArtifact(
+            "model.bin", "https://example.com/model", 5, sha256("valid".toByteArray()))))
+        val store = RecognitionModelStore(temporaryFolder.root)
+        val installed = store.modelDirectory(model).apply { mkdirs() }.resolve("model.bin")
+        installed.writeText("working")
+        extractModelArchive(ByteArrayInputStream(archive("model/model.bin", "wrong".toByteArray())),
+            store.stagingDirectory(model), "model", model.artifacts)
+        org.junit.Assert.assertFalse(store.validateStaged(model))
+        assertEquals("working", installed.readText())
     }
 
     @Test
-    fun validatesPaddedTarArchivesThroughTheCompressedTrailer() {
+    fun unpacksPaddedTarArchives() {
         val bytes = archive("model/model.bin", "valid".toByteArray(), blockSize = 10240)
         val target = temporaryFolder.newFolder("padded")
         extractModelArchive(
             ByteArrayInputStream(bytes), target, "model",
             listOf(RecognitionModelArtifact("model.bin", "https://example.com/model.tar.bz2",
-                5, sha256("valid".toByteArray()))), sha256(bytes)
+                5, sha256("valid".toByteArray())))
         )
         assertEquals("valid", target.resolve("model.bin").readText())
     }
 
     @Test
-    fun gzipArchivesValidateBeforeReplacingInstalledFiles() {
+    fun unpacksGzipArchives() {
         val contents = "valid".toByteArray()
         val output = ByteArrayOutputStream()
         java.util.zip.GZIPOutputStream(output).use { gzip ->
@@ -250,16 +229,11 @@ class ModelArchiveTest {
             }
         }
         val bytes = output.toByteArray()
-        val target = temporaryFolder.newFolder("gzip")
-        val installed = target.resolve("model.bin").apply { writeText("previous") }
+        val target = temporaryFolder.root.resolve("gzip")
         val artifacts = listOf(RecognitionModelArtifact("model.bin", "https://example.com/model.tar.gz",
             contents.size.toLong(), sha256(contents)))
-        assertThrows(IllegalArgumentException::class.java) {
-            extractModelArchive(ByteArrayInputStream(bytes), target, "model", artifacts, "0".repeat(64))
-        }
-        assertEquals("previous", installed.readText())
-        extractModelArchive(ByteArrayInputStream(bytes), target, "model", artifacts, sha256(bytes))
-        assertEquals("valid", installed.readText())
+        extractModelArchive(ByteArrayInputStream(bytes), target, "model", artifacts)
+        assertEquals("valid", target.resolve("model.bin").readText())
     }
 
     @Test
@@ -269,10 +243,11 @@ class ModelArchiveTest {
         val model = org.futo.voiceinput.phonon.PhononModel.model
         val store = RecognitionModelStore(temporaryFolder.root)
         File(requireNotNull(path)).inputStream().use { input ->
-            extractModelArchive(input, store.modelDirectory(model), requireNotNull(model.archiveRoot),
-                model.artifacts, requireNotNull(model.archive).sha256)
+            extractModelArchive(input, store.stagingDirectory(model), requireNotNull(model.archiveRoot),
+                model.artifacts)
         }
-        org.junit.Assert.assertTrue(store.completeInstall(model))
+        assertTrue(store.validateStaged(model))
+        store.activateStaged(model)
         org.junit.Assert.assertTrue(store.isInstalled(model, verifyHashes = true))
     }
 

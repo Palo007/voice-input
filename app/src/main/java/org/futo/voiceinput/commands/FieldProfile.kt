@@ -22,9 +22,6 @@ data class FieldProfile(
      */
     val isPrivate: Boolean get() = kind == FieldKind.Password || noPersonalizedLearning
 
-    /** Voice commands only apply to text fields; structured fields get their own formatting. */
-    val acceptsCommands: Boolean get() = kind == FieldKind.Text
-
     companion object {
         fun from(inputType: Int, imeOptions: Int): FieldProfile {
             val variation = inputType and InputType.TYPE_MASK_VARIATION

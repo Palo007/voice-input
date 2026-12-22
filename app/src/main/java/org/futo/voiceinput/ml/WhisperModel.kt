@@ -2,9 +2,7 @@ package org.futo.voiceinput.ml
 
 import org.futo.voiceinput.diagnostics.DiagnosticFailure
 
-import android.app.Activity
 import android.content.Context
-import android.content.Intent
 import android.util.Log
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Job
@@ -16,7 +14,6 @@ import org.futo.voiceinput.ModelData
 import org.futo.voiceinput.ggml.BailLanguageException
 import org.futo.voiceinput.ggml.DecodingMode
 import org.futo.voiceinput.ggml.WhisperGGML
-import org.futo.voiceinput.migration.MigrationActivity
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
@@ -50,8 +47,7 @@ enum class RunState {
     StartedDecoding,
     Streaming,
     CatchingUp,
-    SwitchingModel,
-    OOMError
+    SwitchingModel
 }
 
 @Throws(IOException::class)
@@ -75,24 +71,6 @@ fun loadGGMLModel(context: Context, model: ModelData, onPartialDecode: (String) 
     }
 
     return WhisperGGML(modelBuffer, onPartialDecode)
-}
-
-private fun openMigrationIfModelIsLegacy(context: Context, model: ModelData) {
-    if(listOf(
-        model.legacy.encoder_xatn_file,
-        model.legacy.decoder_file,
-        model.legacy.vocab_file
-    ).all { File(context.filesDir, it).exists() }) {
-        // We are in the legacy model workflow, which is no longer supported
-        // Immediately open the migration menu
-        val intent = Intent(context, MigrationActivity::class.java)
-
-        if(context !is Activity) {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-
-        context.startActivity(intent)
-    }
 }
 
 internal interface WhisperEngine {
@@ -131,7 +109,6 @@ class WhisperModelWrapper(
             }
 
             Log.e("WhisperModel", "Primary model load failed (${DiagnosticFailure.from(e).kind})")
-            openMigrationIfModelIsLegacy(context, primaryModel)
             throw e
         }
 
@@ -144,7 +121,6 @@ class WhisperModelWrapper(
                 }
 
                 Log.e("WhisperModel", "Fallback model load failed (${DiagnosticFailure.from(e).kind})")
-                openMigrationIfModelIsLegacy(context, fallbackEnglishModel)
                 throw e
             }
         }
@@ -173,7 +149,6 @@ class WhisperModelWrapper(
         }
 
         if(primaryModelGGML != null) {
-            // TODO: Early exiting from native code if cancelled
             return try {
                 yield()
                 onStatusUpdate(RunState.ProcessingEncoder)

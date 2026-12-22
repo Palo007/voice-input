@@ -10,7 +10,7 @@ This is a personal fork of FUTO Voice Input. Upstreams:
 - Original GitLab: `https://gitlab.futo.org/keyboard/voiceinput`
 - Public fork: `https://github.com/Today20092/voice-input`
 
-The goal is to preserve FUTO Voice Input's Android IME/activity UX with bundled ASR4ALL Medium as the default offline English recognizer. Saved model choices are preserved. Orukeet, Moonshine, NVIDIA Parakeet, Nemotron, and downloadable legacy FUTO Whisper/GGML remain selectable from Model Options.
+The goal is to preserve FUTO Voice Input's Android IME/activity UX with bundled ASR4ALL Medium as the default offline English recognizer. Saved model choices are preserved. Orukeet, NVIDIA Parakeet, Nemotron, and downloadable legacy FUTO Whisper/GGML remain selectable from Model Options.
 
 ## High-Level Architecture
 
@@ -18,7 +18,7 @@ The goal is to preserve FUTO Voice Input's Android IME/activity UX with bundled 
 - Kotlin/Compose UI, settings, recording flow: `app/src/main/java/org/futo/voiceinput/`
 - Sherpa-ONNX Parakeet backend: `app/src/main/java/org/futo/voiceinput/parakeet/`
 - Shared model catalog, storage, and lifecycle: `app/src/main/java/org/futo/voiceinput/recognition/`
-- Optional transcript cleanup: `app/src/main/java/org/futo/voiceinput/s1/` and `app/src/main/java/org/futo/voiceinput/harper/`
+- Optional transcript cleanup: `app/src/main/java/org/futo/voiceinput/s1/`
 - Saved recordings and retranscription: `app/src/main/java/org/futo/voiceinput/history/`
 - Local diagnostics and bug-report export: `app/src/main/java/org/futo/voiceinput/diagnostics/`
 - Legacy Whisper/GGML native code: `app/src/main/cpp/`
@@ -61,7 +61,7 @@ Normal APKs download recognition assets separately. For Parakeet TDT, `ParakeetM
 
 When the maintainer requests low memory or sets a RAM limit, follow [the low-memory workflow](docs/development.md#low-memory-workflow) before verification or release work.
 
-Before building, follow [local setup](docs/development.md#build-locally), including native submodules, Android tools, and the pinned Rust toolchain.
+Before building, follow [local setup](docs/development.md#build-locally), including native submodules and Android tools.
 
 Common commands:
 

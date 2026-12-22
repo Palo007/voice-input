@@ -46,7 +46,7 @@ for pinned sources, timings and test limits.
 | What you want | Try first | Next option |
 | --- | --- | --- |
 | Everyday dictation in a supported European language | Orukeet | Parakeet TDT V3 |
-| Live English text with a lighter model | Moonshine Small | Moonshine Medium, then Nemotron English |
+| Live English text with a lighter model | ASR4ALL Small | Nemotron English |
 | Live English text with built-in formatting | ASR4ALL Small | ASR4ALL Medium or Large if your phone handles them well |
 | A very small multilingual download | Whistle, experimental | Check first-run speed on your phone; it reloads each recording |
 | Live multilingual text | Nemotron 3.5 Multilingual | Orukeet if final-only text is acceptable |
@@ -69,8 +69,6 @@ These are the options exposed by this app, not every capability of the upstream 
 | **Whistle, experimental** | English, German, French, Spanish, Italian, Dutch, Polish; auto-detect | After Stop | Very small download; separate CPU worker loads for every recording. Live text and manual language selection are not exposed by this app. | [Cactus Compute](https://huggingface.co/Cactus-Compute/whistle) |
 | **Phonon 2, experimental** | English | After Stop | Punctuation and capitalization; separate CPU runtime. Android performance varies and has no controlled ranking here. | [Fermion Research](https://www.fermionresearch.com/models/phonon-2/) · [app package/runtime](https://huggingface.co/eschmidbauer/phonon-2-c) |
 | **Parakeet Redux** | 25 European languages | After Stop | Compact packed ternary CPU model, about 213 MB. Android speed is unmeasured; publisher results show a noise-accuracy trade-off. | [Moondream](https://huggingface.co/moondream/parakeet-redux) · [packed GGUF](https://huggingface.co/mudler/parakeet-cpp-gguf) |
-| **Moonshine Small** | English | Live | Lighter English streaming option when resource use matters. | [Moonshine AI](https://github.com/moonshine-ai/moonshine) |
-| **Moonshine Medium** | English | Live | Larger English streaming option intended to favor accuracy, with greater resource use than Small. | [Moonshine AI](https://github.com/moonshine-ai/moonshine) |
 | **Parakeet TDT 0.6B V3** | 25 European languages | After Stop | NVIDIA's multilingual alternative to Orukeet, useful for comparing results on your own speech. | [NVIDIA](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) · [INT8 export](https://huggingface.co/twmht/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8) |
 | **Parakeet TDT V3 Slovak** | Slovak; other languages, including English, may be less accurate | After Stop | KInIT's Slovak-only fine-tune of Parakeet TDT V3. The publisher reports fewer errors than V3 on Slovak test sets and warns that the other 24 languages get worse. The app uses a community 8-bit export with the same size and runtime as V3. Android speed and accuracy are not yet measured. | [KInIT](https://huggingface.co/kinit/parakeet-tdt-0.6b-v3-sk) · [INT8 community export](https://huggingface.co/vibeide-dev/parakeet-tdt-0.6b-v3-sk-sherpa-onnx-int8) |
 | **Parakeet Ultra** | 25 European languages | After Stop | Moondream's post-trained Parakeet TDT V3; publisher results for the original weights show fewer errors than V3, especially in noise. The app uses a community 8-bit export. Same size and runtime as V3. Android speed and accuracy are not yet measured. | [Moondream](https://huggingface.co/moondream/parakeet-ultra) · [INT8 community export](https://huggingface.co/erponce/sherpa-onnx-parakeet-ultra-tdt-0.6b-v3-int8) |
@@ -102,8 +100,6 @@ unknown means no comparable measurement is available, not zero usage.
 | Phonon 2 | 186.6 | 255.4 | Unknown; measure sampled app RAM on your device |
 | Orukeet | 486.8 | 671.6 | Unknown across devices; use Model comparison |
 | Parakeet Redux | 213.3 | 213.3 | Unknown across devices |
-| Moonshine Small | 246.1 | 246.1 | Unknown across devices |
-| Moonshine Medium | 449.5 | 449.5 | Unknown across devices |
 | Parakeet TDT V3 | 670.5 | 670.5 | Unknown across devices |
 | Parakeet Ultra | 684.6 | 684.6 | Unknown across devices |
 | Parakeet TDT V3 Slovak | 670.6 | 670.6 | Unknown across devices |
@@ -140,7 +136,7 @@ same audio, correct references and the same device to compare them yourself.
   These are starting points based on package size and deployment design; compare
   speed and accuracy on the actual device before relying on either.
 - For English with built-in formatting, compare ASR4ALL sizes. For live text
-  without that PCEC stage, compare Moonshine and Nemotron English. For final-only
+  without that PCEC stage, compare the Nemotron English profiles. For final-only
   English, include Orukeet, Phonon 2 and the Parakeet variants other than the Slovak fine-tune.
 - For Spanish and supported European languages, start with Orukeet and compare
   Parakeet TDT V3 or Redux. Whistle supports Spanish plus six other languages.
@@ -148,7 +144,7 @@ same audio, correct references and the same device to compare them yourself.
 - For Arabic, compare Cohere with Arabic selected, Nemotron Multilingual and
   multilingual Whisper. For languages outside a model's supported list, choose
   one that actually covers them; automatic detection does not add languages.
-- A stronger phone can make larger ASR4ALL, Moonshine, Nemotron or Cohere options
+- A stronger phone can make larger ASR4ALL, Nemotron or Cohere options
   practical, but extra size does not guarantee a better result for your speech.
   Compare both first-run wait and already-loaded time. Keep Whisper English as
   an optional legacy fallback; use multilingual Whisper for its broader coverage.
@@ -160,20 +156,20 @@ cadence, keyboard behavior, sustained heat and battery use require that check.
 
 Model Options has an **Editing buttons while dictating** setting, off by default. It needs **Live text at pauses** and one of the offline Parakeet models: TDT V3, Orukeet, Ultra or the Slovak model. With SK | EN routing, both routed models must be among them. The keyboard dictation screen then shows two equal columns of buttons, a tall delete-word button and a slim, tall ABC button: "Aa→a" over space, delete one character over ".", then delete one word, then ABC at the right edge. The SK | EN switch moves to a column on the left. They work while recording and while the final text is being decoded. Holding delete or space repeats it.
 
-- A tap makes the text recognized so far permanent, then edits the text before the cursor. Later speech is added after it. Because the live-text pieces never change, the permanent text is never sent again or duplicated.
+- A tap makes the text recognized so far permanent, then edits the text before the cursor. Later speech is added after it. The audio of permanent text is not transcribed again, so that text is never sent again or duplicated.
 - Delete one character removes one visible character, including emoji with skin tones, ZWJ sequences and flags. Delete one word removes the word with its punctuation and the spaces before it. A line break directly before the cursor is removed on its own.
 - "Aa→a" makes the nearest capitalized word before the cursor start with a small letter, at any distance. Each tap moves one word further back. It skips all-caps and mixed words such as "USA" or "iPhone", and "I". An apostrophe or hyphen keeps a word together, so names like "O'Brien" or "Jean-Luc" are skipped whole, while "Don't" becomes "don't". It changes only that letter, not a period before it.
 - "." replaces spaces before the cursor and one trailing "." or ",", so `That is all,` becomes `That is all.` and a period is never doubled.
-- Transcript cleanup (S1 and Harper) is off for these dictations, because it would rewrite text that is already permanent. Personal vocabulary still applies.
-- ABC opens a QWERTY letter keyboard while dictation keeps running. Letters are typed at the cursor like the other buttons, so the live text is kept and later speech goes in after them. Shift makes the next letter capital; a second tap locks capitals. Long-press a letter for its Slovak and Czech accented forms, then slide and release to pick one. Long-pressing a top-row key offers its digit first (q is 1 through p is 0). The bottom row has back to the dictation buttons, cursor arrows that move one character, space and delete word. While the letter keys are open, silence does not stop the recording and tapping the screen does not stop it either; the Stop button still does.
+- Transcript cleanup is off for these dictations, because it would rewrite text that is already permanent. Personal vocabulary still applies.
+- ABC opens a QWERTY letter keyboard while dictation keeps running. Letters are typed at the cursor like the other buttons, so the live text is kept and later speech goes in after them. Shift makes the next letter capital; a second tap locks capitals. Long-press a letter for its Slovak and Czech accented forms, then slide and release to pick one. Long-pressing a top-row key offers its digit first (q is 1 through p is 0). The bottom row has a wide space, delete character, cursor arrows that move one character and a period; delete word sits at the right end of the A–L row, and a tall key on the right goes back to the dictation buttons. While the letter keys are open, silence does not stop the recording and tapping the screen does not stop it either; the Stop button still does.
 - The buttons are hidden for streaming models such as Nemotron, whose earlier words can still change. They are also hidden when another app opens the voice input screen directly, because there is no text field to edit.
 
 ## Live text at pauses
 
-**Live text at pauses** in Model Options works with the offline Parakeet models: TDT V3, Orukeet, Ultra and the Slovak model. While you speak, each part that ends in a pause of about half a second is transcribed and shown, so after Stop only the last part is left. Without a pause, a part is cut after 15 seconds. Each part is transcribed on its own, so words across a pause can come out slightly differently.
+**Live text at pauses** in Model Options works with the offline Parakeet models: TDT V3, Orukeet, Ultra and the Slovak model. While you speak, the text appears at each pause of about half a second, or after 15 seconds without a pause. At each pause the last stretch of about 15 seconds is transcribed again as a whole, so the text of that stretch can still change: a full stop or capital letter that came only from a short pause goes away. Older text stays as it is. The full stop at the very end of the live text is hidden until you go on or stop, because the sentence may not be over. After Stop only the last stretch is left to transcribe. This takes about twice the computing of transcribing everything once.
 
-- If everything you said is already shown when you press Stop, the text is delivered at once and the keyboard closes without waiting. The app checks that the audio after the last shown part holds no speech. If it holds speech, or the app cannot tell speech from the background, that part is transcribed first, as before.
-- **Retranscribe the whole recording at the end** transcribes the whole recording again in one piece after Stop and replaces the live parts. The final text takes longer. It is not used after an SK | EN switch or with editing buttons.
+- If everything you said is already shown when you press Stop, the text is delivered at once and the keyboard closes without waiting. The app checks that the audio after the last pause it transcribed holds no speech. If it holds speech, or the app cannot tell speech from the background, the last stretch is transcribed first.
+- **Retranscribe the whole recording at the end** transcribes the whole recording again in one piece after Stop and replaces the live text. The final text takes longer. It is not used after an SK | EN switch or with editing buttons.
 - **Keep two models loaded** keeps both the Slovak model and your selected Parakeet model in memory with the SK | EN button, so switching language is instant. It needs about 1.5 to 2 GB of free memory.
 - **Latin letters only**, on by default, applies to the Parakeet models. Parakeet Ultra and the Slovak model sometimes write a few English words in Cyrillic letters, such as "стопс" for "stops". This setting spells them in Latin letters, with Slovak letters (č, š, ž) for the Slovak model. Turn it off if you dictate Russian, Ukrainian or Bulgarian.
 
@@ -228,6 +224,5 @@ Models download separately into app-private storage. The normal APK does not bun
 - **Parakeet Redux:** about 213 MB to download and install, using a revision-pinned packed GGUF with SHA-256 verification. ARM dot-product support enables its NEON kernel; older ARM64 CPUs use a slower scalar fallback.
 - **Cohere:** about 2.89 GB of model files, plus working memory during recognition. Longer recordings use chunks of up to 35 seconds; words near boundaries may need checking.
 - **S1-mini:** about 484.2 MB for the pinned Q4_K_M model.
-- **Moonshine:** quantized assets come directly from Moonshine AI's [Small](https://download.moonshine.ai/model/small-streaming-en/quantized/streaming_config.json) and [Medium](https://download.moonshine.ai/model/medium-streaming-en/quantized/streaming_config.json) download service.
 
 The [model catalog](../app/src/main/java/org/futo/voiceinput/recognition/RecognitionModelCatalog.kt) records the app's selected packages and revisions. Linked model pages may describe newer upstream versions than the app downloads.

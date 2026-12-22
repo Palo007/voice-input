@@ -138,4 +138,35 @@ class PauseChunkerTest {
         assertFalse(PauseChunker.isSilentTail(audio(2.0 to 0f), audio(0.5 to 0f)))
         assertFalse(PauseChunker.isSilentTail(audio(0.5 to 0.1f), audio(0.5 to 0f)))
     }
+
+    @Test
+    fun measuresTheWholePauseAroundACut() {
+        val samples = audio(2.0 to 0.1f, 0.8 to 0f, 2.0 to 0.1f, 1.6 to 0f, 2.0 to 0.1f)
+        assertEquals(40, PauseChunker.pauseFrames(samples, (2.3 * rate).toInt()))
+        assertEquals(80, PauseChunker.pauseFrames(samples, (5.1 * rate).toInt()))
+        assertEquals(0, PauseChunker.pauseFrames(samples, 1 * rate))
+        assertEquals(0, PauseChunker.pauseFrames(FloatArray(0), 0))
+    }
+
+    @Test
+    fun aGroupStaysOpenUntilItIsFull() {
+        assertNull(PauseChunker.closingCut(0, 15 * rate, listOf(6 * rate, 9 * rate)) { 30 })
+        assertNull(PauseChunker.closingCut(10 * rate, 25 * rate, listOf(16 * rate)) { 30 })
+        // Speech without an earlier pause has nowhere to close yet.
+        assertNull(PauseChunker.closingCut(0, 16 * rate, emptyList()) { 30 })
+    }
+
+    @Test
+    fun aFullGroupClosesAtItsLongestLaterPause() {
+        val lengths = mapOf(3 * rate to 90, 6 * rate to 30, 9 * rate to 50, 12 * rate to 40)
+        assertEquals(9 * rate, PauseChunker.closingCut(0, 16 * rate, lengths.keys) { lengths.getValue(it) })
+        // The first 5 s count from the start of the group, not of the recording.
+        val shifted = lengths.mapKeys { it.key + 20 * rate }
+        assertEquals(29 * rate, PauseChunker.closingCut(20 * rate, 36 * rate, shifted.keys) { shifted.getValue(it) })
+    }
+
+    @Test
+    fun aFullGroupWithOnlyAnEarlyPauseClosesThere() {
+        assertEquals(3 * rate, PauseChunker.closingCut(0, 16 * rate, listOf(2 * rate, 3 * rate)) { it })
+    }
 }
