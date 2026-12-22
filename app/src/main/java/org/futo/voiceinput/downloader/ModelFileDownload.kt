@@ -26,12 +26,25 @@ internal fun retainedDownloadBytes(target: File, size: Long): Long {
     val sequential = File(file.path + ".sequential")
     if (sequential.exists()) return sequential.length().coerceAtMost(size)
     if (!file.exists()) return 0
-    // A ranged file can be sparse: its apparent length is not its saved byte count.
-    return downloadRanges(size, if (size >= 32L * 1024 * 1024) 4 else 1).mapIndexed { index, range ->
-        val checkpoint = File(file.path + ".range$index")
-        val count = if (checkpoint.isFile) checkpoint.readText().toLongOrNull() ?: 0L else 0L
-        count.takeIf { it in 0..range.size && (it == 0L || range.start + it <= file.length()) } ?: 0L
-    }.sum()
+    return savedRangeBytes(file, rangesOf(size)).sum()
+}
+
+private fun rangesOf(size: Long) = downloadRanges(size, if (size >= 32L * 1024 * 1024) 4 else 1)
+
+private fun checkpointFile(file: File, index: Int) = File(file.path + ".range$index")
+
+// A ranged file can be sparse: its apparent length is not its saved byte count.
+private fun savedRangeBytes(file: File, ranges: List<DownloadRange>) = ranges.mapIndexed { index, range ->
+    val checkpoint = checkpointFile(file, index)
+    val count = if (checkpoint.isFile) checkpoint.readText().toLongOrNull() ?: 0L else 0L
+    count.takeIf { it in 0..range.size && (it == 0L || range.start + it <= file.length()) } ?: 0L
+}
+
+// Replaced, not rewritten: a full disk must not empty the old progress.
+private fun saveCheckpoint(checkpoint: File, bytes: Long) {
+    val temporary = File(checkpoint.path + ".tmp")
+    temporary.writeText(bytes.toString())
+    if (!temporary.renameTo(checkpoint)) throw IOException("Cannot save download progress")
 }
 
 internal fun validModelFile(file: File, size: Long?, hash: String?): Boolean =
@@ -54,8 +67,8 @@ internal suspend fun downloadModelFile(
     val identity = File(file.path + ".identity")
     val sequential = File(file.path + ".sequential")
     val expectedIdentity = "$url\n$size\n$hash"
-    val ranges = downloadRanges(size, if (size >= 32L * 1024 * 1024) 4 else 1)
-    val checkpoints = ranges.indices.map { File(file.path + ".range$it") }
+    val ranges = rangesOf(size)
+    val checkpoints = ranges.indices.map { checkpointFile(file, it) }
     file.parentFile?.mkdirs()
     // Older releases have no identity sidecar. Their checkpoints remain usable because
     // the complete artifact must still pass the current manifest's size and hash.
@@ -68,11 +81,7 @@ internal suspend fun downloadModelFile(
     }
     if (!file.exists()) checkpoints.forEach { it.delete() }
     identity.writeText(expectedIdentity)
-    val saved = checkpoints.mapIndexed { index, checkpoint ->
-        val count = if (checkpoint.isFile) checkpoint.readText().toLongOrNull() ?: 0L else 0L
-        count.takeIf { it in 0..ranges[index].size &&
-            (it == 0L || ranges[index].start + it <= file.length()) } ?: 0L
-    }
+    val saved = savedRangeBytes(file, ranges)
     val completed = AtomicLong(saved.sum())
     onProgress(completed.get())
     try {
@@ -91,11 +100,11 @@ internal suspend fun downloadModelFile(
                         response.code == 206 && response.header("Content-Range") != "bytes $start-${range.endInclusive}/$size") {
                         throw RangeUnsupported()
                     }
-                    if (response.code != 206) throw IOException("HTTP ${response.code}")
+                    if (response.code != 206) throw httpError(response.code)
                     val body = response.body ?: throw IOException("Empty download response")
                     val remaining = range.size - downloaded
                     if (body.contentLength() >= 0 && body.contentLength() != remaining) {
-                        throw IOException("Download response length mismatch")
+                        throw DownloadRejected("Download response length mismatch")
                     }
                     RandomAccessFile(file, "rw").use { output ->
                         output.seek(start)
@@ -112,15 +121,15 @@ internal suspend fun downloadModelFile(
                                     onProgress(completed.addAndGet(read.toLong()))
                                     if (downloaded - lastSaved >= 1024 * 1024) {
                                         output.fd.sync()
-                                        checkpoints[index].writeText(downloaded.toString())
+                                        saveCheckpoint(checkpoints[index], downloaded)
                                         lastSaved = downloaded
                                     }
                                 }
-                                if (input.read() != -1) throw IOException("Download exceeded expected size")
+                                if (input.read() != -1) throw DownloadRejected("Download exceeded expected size")
                             }
                         } finally {
                             output.fd.sync()
-                            checkpoints[index].writeText(downloaded.toString())
+                            saveCheckpoint(checkpoints[index], downloaded)
                         }
                     }
                 }
@@ -138,13 +147,17 @@ internal suspend fun downloadModelFile(
             context.ensureActive()
             onProgress(it)
         }
-        if (!sequential.renameTo(file)) throw IOException("Cannot promote completed download")
+        // Already checked: move it straight to the target, so a kill cannot lose it.
+        coroutineContext.ensureActive()
+        if (!sequential.renameTo(target)) throw IOException("Failed to install downloaded file")
+        identity.delete()
+        return@withLock
     }
     coroutineContext.ensureActive()
     if (!validModelFile(file, size, hash)) {
         if (!file.delete()) throw IOException("Cannot discard invalid download")
         checkpoints.forEach { it.delete() }
-        throw IOException("Downloaded file failed size or checksum validation")
+        throw DownloadRejected("Downloaded file failed size or checksum validation")
     }
     // Adjacent staging allows rename without a partial copy over an installed file.
     coroutineContext.ensureActive()
@@ -159,57 +172,55 @@ internal fun downloadSequentialFile(
     client: OkHttpClient,
     url: String,
     file: File,
-    size: Long?,
-    hash: String?,
+    size: Long,
+    hash: String,
     onRestart: () -> Unit = {},
     onProgress: (Long) -> Unit = {}
 ) {
     file.parentFile?.mkdirs()
-    if (file.exists() && (hash == null || size == null || file.length() > size)) {
+    if (file.length() > size) {
         onRestart()
         if (!file.delete()) throw IOException("Cannot restart partial download")
     }
     var downloaded = file.length()
     onProgress(downloaded)
-    if (size == null || downloaded < size) {
+    if (downloaded < size) {
         var restart = false
         val request = Request.Builder().url(url).header("Accept-Encoding", "identity")
         if (downloaded > 0) request.header("Range", "bytes=$downloaded-")
         client.newCall(request.build()).execute().use { response ->
             val append = response.code == 206
             if (downloaded > 0 && (response.code == 416 || append &&
-                response.header("Content-Range") != "bytes $downloaded-${size?.minus(1)}/$size")) {
+                response.header("Content-Range") != "bytes $downloaded-${size - 1}/$size")) {
                 restart = true
                 return@use
             }
             if (append) {
-                if (size == null || response.header("Content-Range") != "bytes $downloaded-${size - 1}/$size") {
-                    throw IOException("Server returned an unexpected download range")
+                if (response.header("Content-Range") != "bytes $downloaded-${size - 1}/$size") {
+                    throw DownloadRejected("Server returned an unexpected download range")
                 }
             } else if (response.code == 200) {
                 if (downloaded > 0) onRestart()
                 downloaded = 0
-            } else throw IOException("HTTP ${response.code}")
+            } else throw httpError(response.code)
             val body = response.body ?: throw IOException("Empty download response")
-            val expectedBytes = size?.minus(downloaded)
-            if (expectedBytes != null && body.contentLength() >= 0 && body.contentLength() != expectedBytes) {
-                throw IOException("Download response length mismatch")
+            if (body.contentLength() >= 0 && body.contentLength() != size - downloaded) {
+                throw DownloadRejected("Download response length mismatch")
             }
-            val total = size ?: body.contentLength().takeIf { it >= 0 }
             body.byteStream().use { input ->
                 java.io.FileOutputStream(file, append).use { output ->
                     val buffer = ByteArray(128 * 1024)
                     while (true) {
                         val read = input.read(buffer)
                         if (read < 0) break
-                        if (total != null && read > total - downloaded) throw IOException("Download exceeded expected size")
+                        if (read > size - downloaded) throw DownloadRejected("Download exceeded expected size")
                         output.write(buffer, 0, read)
                         downloaded += read
                         onProgress(downloaded)
                     }
                 }
             }
-            if (total != null && downloaded != total) throw IOException("Download ended early")
+            if (downloaded != size) throw IOException("Download ended early")
         }
         if (restart) {
             onRestart()
@@ -219,9 +230,13 @@ internal fun downloadSequentialFile(
             return
         }
     }
-    if (size != null && file.length() != size) throw IOException("Download ended early")
+    if (file.length() != size) throw IOException("Download ended early")
     if (!validModelFile(file, size, hash)) {
         if (!file.delete()) throw IOException("Cannot discard invalid download")
-        throw IOException("Downloaded file failed size or checksum validation")
+        throw DownloadRejected("Downloaded file failed size or checksum validation")
     }
 }
+
+// A server error or a timeout can pass; other 4xx answers stay.
+private fun httpError(code: Int): IOException =
+    if (code in 400..499 && code != 408 && code != 429) DownloadRejected("HTTP $code") else IOException("HTTP $code")

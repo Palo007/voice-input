@@ -1,12 +1,14 @@
 package org.futo.voiceinput.downloader
 
-import android.content.Intent
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import org.futo.voiceinput.recognition.RecognitionModelArtifact
+import org.futo.voiceinput.recognition.RecognitionModelCatalog
+import org.futo.voiceinput.recognition.RecognitionModelStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,24 +18,22 @@ import java.util.concurrent.TimeUnit
 
 class NestedDownloadTest {
     @Test
-    fun nemotronNestedArtifactsCompleteTheDownload() {
+    fun severalFilesCompleteTheDownloadAndAreInstalled() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val directory = File(context.filesDir, "nested-download-regression")
-        directory.deleteRecursively()
-        // Reproduce the nested paths from the 1.4.5 manifest; current Nemotron needs no test audio.
-        val names = listOf("tokens.txt", "test_wavs/en.wav", "test_wavs/ja.wav")
+        val directory = File(context.filesDir, "download-regression")
+        // Model files cannot be nested; ModelFileDownloadTest covers creating parent folders.
+        val names = listOf("tokens.txt", "en.wav", "ja.wav")
         val hash = "ec654fac9599f62e79e2706abef23dfb7c07c08185aa86db4d8695f0b718d1b3"
-        val intent = Intent(context, DownloadActivity::class.java).apply {
-            putStringArrayListExtra(EXTRA_DOWNLOAD_FILE_NAMES, ArrayList(names))
-            putStringArrayListExtra(EXTRA_DOWNLOAD_FILE_URLS,
-                ArrayList(names.map { "https://example.com/$it" }))
-            putStringArrayListExtra(EXTRA_DOWNLOAD_FILE_HASHES, ArrayList(names.map { hash }))
-            putExtra(EXTRA_DOWNLOAD_FILE_SIZES, LongArray(names.size) { 5L })
-            putExtra(EXTRA_TARGET_SUBDIR, directory.name)
-            putExtra(EXTRA_COMPLETION_MARKER, ".download_complete")
-            putExtra(EXTRA_MODEL_ID, "nested-download-regression")
-            putExtra(EXTRA_MODEL_VERSION, "1")
-        }
+        val model = RecognitionModelCatalog.nemotronMultilingual.copy(
+            id = "download-regression", version = "1", runtimeId = "download_regression",
+            directoryName = directory.name,
+            artifacts = names.map { RecognitionModelArtifact(it, "https://example.com/$it", 5, hash) })
+        val staging = RecognitionModelStore(context.filesDir).stagingDirectory(model)
+        directory.deleteRecursively()
+        staging.deleteRecursively()
+        DownloadActivity.testModel = model
+        val intent = context.recognitionModelDownloadIntent(model)
+            .putExtra(EXTRA_PRESERVE_MODEL_SELECTION, true)
         val responses = CountDownLatch(names.size)
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
@@ -69,12 +69,14 @@ class NestedDownloadTest {
                     assertTrue("Missing artifact: $name", file.isFile)
                     assertEquals("valid", file.readText())
                 }
-                assertEquals("nested-download-regression@1", marker.readText())
+                assertEquals("download-regression@1", marker.readText())
             }
         } finally {
             client.dispatcher.executorService.shutdown()
             client.connectionPool.evictAll()
             directory.deleteRecursively()
+            staging.deleteRecursively()
+            DownloadActivity.testModel = null
         }
     }
 }

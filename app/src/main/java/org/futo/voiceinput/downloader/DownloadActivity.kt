@@ -45,13 +45,12 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.Call
-import okhttp3.Callback
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
 import org.futo.voiceinput.R
 import org.futo.voiceinput.BuildConfig
+import org.futo.voiceinput.ENGLISH_MODELS
+import org.futo.voiceinput.MULTILINGUAL_MODELS
+import org.futo.voiceinput.ModelData
 import org.futo.voiceinput.diagnostics.AppDiagnostics
 import org.futo.voiceinput.diagnostics.DiagnosticEvent
 import org.futo.voiceinput.diagnostics.DiagnosticMetric
@@ -61,6 +60,7 @@ import org.futo.voiceinput.recognition.RecognitionModelCatalog
 import org.futo.voiceinput.recognition.RecognitionModelLifecycle
 import org.futo.voiceinput.recognition.updateRecognitionModelSelection
 import org.futo.voiceinput.s1.EXTRA_ENABLE_S1_MINI_AFTER_DOWNLOAD
+import org.futo.voiceinput.s1.S1MiniModel
 import org.futo.voiceinput.settings.S1_MINI_ENABLED
 import org.futo.voiceinput.settings.setSettingBlocking
 import org.futo.voiceinput.settings.ScreenTitle
@@ -68,58 +68,26 @@ import org.futo.voiceinput.settings.ScrollableList
 import org.futo.voiceinput.theme.UixThemeAuto
 import org.futo.voiceinput.theme.Typography
 import java.io.File
-import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import org.futo.voiceinput.recognition.RecognitionModelArtifact
 import kotlin.math.max
 
-const val EXTRA_DOWNLOAD_FILE_NAMES = "download_file_names"
-const val EXTRA_DOWNLOAD_FILE_URLS = "download_file_urls"
-const val EXTRA_DOWNLOAD_FILE_HASHES = "download_file_hashes"
-const val EXTRA_DOWNLOAD_FILE_SIZES = "download_file_sizes"
-const val EXTRA_TARGET_SUBDIR = "target_subdir"
-const val EXTRA_COMPLETION_MARKER = "completion_marker"
-const val EXTRA_DOWNLOAD_SOURCE = "download_source"
-const val EXTRA_REQUIRED_FREE_SPACE = "required_free_space"
 const val EXTRA_MODEL_ID = "recognition_model_id"
 const val EXTRA_PRESERVE_MODEL_SELECTION = "preserve_model_selection"
-const val EXTRA_MODEL_VERSION = "recognition_model_version"
-const val EXTRA_ARCHIVE_NAME = "recognition_model_archive_name"
-const val EXTRA_ARCHIVE_URL = "recognition_model_archive_url"
-const val EXTRA_ARCHIVE_HASH = "recognition_model_archive_hash"
-const val EXTRA_ARCHIVE_SIZE = "recognition_model_archive_size"
-const val EXTRA_ARCHIVE_ROOT = "recognition_model_archive_root"
 
 
 fun Intent.putRecognitionModel(model: RecognitionModel) {
-    putStringArrayListExtra(EXTRA_DOWNLOAD_FILE_NAMES, ArrayList(model.artifacts.map { it.name }))
-    putStringArrayListExtra(EXTRA_DOWNLOAD_FILE_URLS, ArrayList(model.artifacts.map { it.url }))
-    putStringArrayListExtra(EXTRA_DOWNLOAD_FILE_HASHES, ArrayList(model.artifacts.map { it.sha256 }))
-    putExtra(EXTRA_DOWNLOAD_FILE_SIZES, model.artifacts.map { it.sizeBytes }.toLongArray())
-    putExtra(EXTRA_TARGET_SUBDIR, model.directoryName)
-    putExtra(EXTRA_COMPLETION_MARKER, model.completionMarker)
-    putExtra(EXTRA_DOWNLOAD_SOURCE, model.source)
-    putExtra(EXTRA_REQUIRED_FREE_SPACE, model.requiredFreeSpaceBytes)
     putExtra(EXTRA_MODEL_ID, model.id)
-    putExtra(EXTRA_MODEL_VERSION, model.version)
-    listOf(EXTRA_ARCHIVE_NAME, EXTRA_ARCHIVE_URL, EXTRA_ARCHIVE_HASH, EXTRA_ARCHIVE_SIZE, EXTRA_ARCHIVE_ROOT)
-        .forEach { removeExtra(it) }
-    model.archive?.let { archive ->
-        putExtra(EXTRA_ARCHIVE_NAME, archive.name)
-        putExtra(EXTRA_ARCHIVE_URL, archive.url)
-        putExtra(EXTRA_ARCHIVE_HASH, archive.sha256)
-        putExtra(EXTRA_ARCHIVE_SIZE, archive.sizeBytes)
-        putExtra(EXTRA_ARCHIVE_ROOT, model.archiveRoot)
-    }
 }
 
-internal fun Intent.refreshRecognitionModel(): RecognitionModel? =
-    getStringExtra(EXTRA_MODEL_ID)?.let { id ->
-        RecognitionModelCatalog.models.firstOrNull { it.id == id }
-    }?.also { putRecognitionModel(it) }
+/** The models a download request can name; S1-mini is not a speech recognizer and so not in the catalogue. */
+internal fun requestedModel(id: String, extra: List<RecognitionModel> = emptyList()): RecognitionModel? =
+    (RecognitionModelCatalog.models + S1MiniModel.model + extra).firstOrNull { it.id == id }
 
 fun Context.recognitionModelDownloadIntent(model: RecognitionModel) =
     Intent(this, DownloadActivity::class.java).apply {
@@ -141,7 +109,7 @@ class ModelInfo(
     val targetFile: File = File(name),
     val sha256: String? = null,
     val expectedSize: Long? = null,
-    size: Long?,
+    size: Long,
     progress: Float = 0.0f,
     error: Boolean = false,
     finished: Boolean = false
@@ -150,12 +118,14 @@ class ModelInfo(
     var progress by mutableStateOf(progress)
     var error by mutableStateOf(error)
     var finished by mutableStateOf(finished)
-    var started by mutableStateOf(false)
     var verifying by mutableStateOf(false)
     var installationProgress by mutableStateOf<Float?>(null)
     var errorMessage by mutableStateOf<String?>(null)
     var restarted by mutableStateOf(false)
 }
+
+internal fun whisperModel(fileName: String): ModelData? =
+    (ENGLISH_MODELS + MULTILINGUAL_MODELS).firstOrNull { it.ggml.ggml_file == fileName }
 
 internal fun incompleteDownloads(
     files: List<ModelInfo>,
@@ -213,11 +183,7 @@ fun ModelItem(model: ModelInfo, showProgress: Boolean) {
                     )
                 }
 
-                val size = if (model.size != null) {
-                    "%.1f".format(model.size!!.toFloat() / 1000000.0f)
-                } else {
-                    "?"
-                }
+                val size = "%.1f".format(model.size.toFloat() / 1000000.0f)
 
                 Column {
                     Text(model.name, style = Typography.bodyLarge)
@@ -240,7 +206,7 @@ fun ModelItem(model: ModelInfo, showProgress: Boolean) {
                                 modifier = progressModifier,
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
-                        } else if (model.size == null || model.verifying && model.installationProgress == null) {
+                        } else if (model.verifying && model.installationProgress == null) {
                             LinearProgressIndicator(
                                 modifier = progressModifier,
                                 color = MaterialTheme.colorScheme.onPrimary
@@ -266,7 +232,8 @@ fun DownloadPrompt(
     onContinue: () -> Unit = {},
     onCancel: () -> Unit = {},
     models: List<ModelInfo> = EXAMPLE_MODELS,
-    confirmation: DownloadConfirmation? = null
+    confirmation: DownloadConfirmation? = null,
+    onDiscard: (() -> Unit)? = null
 ) {
     ScrollableList {
         ScreenTitle(stringResource(R.string.download_required))
@@ -303,6 +270,12 @@ fun DownloadPrompt(
 
         Spacer(modifier = Modifier.height(8.dp))
 
+        onDiscard?.let {
+            Button(onClick = it, modifier = Modifier.padding(8.dp)) {
+                Text(stringResource(R.string.download_discard_partial))
+            }
+        }
+
         Row {
             Button(
                 onClick = onCancel, colors = ButtonDefaults.buttonColors(
@@ -333,26 +306,23 @@ fun DownloadScreen(models: List<ModelInfo> = EXAMPLE_MODELS, onRetry: (() -> Uni
                    activationPending: Boolean = false) {
     val finishedCount = models.count { it.finished }
     val installing = models.firstOrNull { it.verifying && !it.finished }
-    val hasUnknownActiveSize = models.any { !it.finished && !it.error && it.size == null }
-    val knownSizeProgress = if (activationPending) null else if (installing != null) installing.installationProgress else if (!hasUnknownActiveSize && models.all { it.size != null || it.finished }) {
-        val totalSize = models.sumOf { it.size ?: 0L }
+    val knownSizeProgress = if (activationPending) null else if (installing != null) installing.installationProgress else {
+        val totalSize = models.sumOf { it.size }
         if (totalSize > 0L) {
             val downloaded = models.sumOf {
-                ((it.size ?: 0L).toDouble() * if (it.finished) 1.0 else it.progress.toDouble()).toLong()
+                (it.size.toDouble() * if (it.finished) 1.0 else it.progress.toDouble()).toLong()
             }
             downloaded.toFloat() / totalSize.toFloat()
         } else {
             finishedCount.toFloat() / max(models.size, 1).toFloat()
         }
-    } else {
-        null
     }
 
     ScrollableList {
         ScreenTitle(stringResource(R.string.download_progress))
         if (models.any { it.error }) {
             Text(
-                models.mapNotNull { it.errorMessage }.joinToString("\n")
+                models.mapNotNull { it.errorMessage }.distinct().joinToString("\n")
                     .ifEmpty { stringResource(R.string.download_failed) },
                 modifier = Modifier.padding(16.dp, 0.dp),
                 style = Typography.bodyMedium
@@ -401,6 +371,11 @@ fun DownloadScreen(models: List<ModelInfo> = EXAMPLE_MODELS, onRetry: (() -> Uni
 }
 
 class DownloadActivity : ComponentActivity() {
+    internal companion object {
+        /** Lets a device test install a model that is not in the catalogue. */
+        @Volatile var testModel: RecognitionModel? = null
+    }
+
     private var diagnosticDownload: DiagnosticSession? = null
     private var downloadStartedMs = 0L
     private var managedModel: RecognitionModel? = null
@@ -438,7 +413,8 @@ class DownloadActivity : ComponentActivity() {
                             onContinue = { startDownload() },
                             onCancel = { cancel() },
                             models = modelsToDownload,
-                            confirmation = confirmation
+                            confirmation = confirmation,
+                            onDiscard = if (hasPartialDownload) ({ discardPartialDownload() }) else null
                         )
                     }
                 }
@@ -447,6 +423,19 @@ class DownloadActivity : ComponentActivity() {
     }
 
     private var reservingSpace = false
+    private var hasPartialDownload = false
+
+    private fun discardPartialDownload() {
+        if (reservingSpace) return
+        reservingSpace = true
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                managedModel?.let { deletePartialDownloads(filesDir, it) }
+                    ?: modelDownloadMutex.withLock { allRequestedFiles.forEach { deletePartialFiles(it.targetFile) } }
+            }
+            recreate()
+        }
+    }
 
     private fun startDownload() {
         if (confirmation?.hasEnoughSpace == false || reservingSpace) return
@@ -509,7 +498,6 @@ class DownloadActivity : ComponentActivity() {
 
     private fun downloadFile(model: ModelInfo) {
         // Clear failure synchronously so repeated taps cannot enqueue duplicate retries.
-        model.started = true
         model.error = false
         model.errorMessage = null
         model.finished = false
@@ -530,33 +518,28 @@ class DownloadActivity : ComponentActivity() {
             }
             val restart: () -> Unit = { updateModelOnMain { model.restarted = true } }
             try {
-                if (model.expectedSize != null && model.sha256 != null) {
-                    downloadModelFile(httpClient, model.url, model.targetFile,
-                        model.expectedSize, model.sha256, restart, progress)
-                } else {
-                    modelDownloadMutex.withLock {
-                        ensureActive()
-                        if (!isValidTargetFile(model)) {
-                            val staging = File(model.targetFile.path + ".download.single")
-                            downloadSequentialFile(httpClient, model.url, staging,
-                                model.expectedSize, model.sha256, restart, progress)
-                            ensureActive()
-                            if (!staging.renameTo(model.targetFile)) throw IOException("Failed to install downloaded file")
-                        }
-                    }
+                val size = requireNotNull(model.expectedSize)
+                val hash = requireNotNull(model.sha256)
+                retryDownload({ retainedDownloadBytes(model.targetFile, size) }, { ensureActive(); delay(2_000) }) {
+                    downloadModelFile(httpClient, model.url, model.targetFile, size, hash, restart, progress)
                 }
                 ensureActive()
                 markFinished(model)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                markError(model, error = error)
+                ensureActive()
+                markError(model, when (downloadError(error)) {
+                    DownloadError.NETWORK -> null
+                    DownloadError.NO_SPACE -> noSpaceMessage()
+                    DownloadError.OTHER -> getString(R.string.download_file_failed,
+                        error.message ?: error.javaClass.simpleName)
+                }, error = error)
             }
         }
     }
 
     private fun downloadArchive(model: ModelInfo) {
-        model.started = true
         model.error = false
         model.errorMessage = null
         model.verifying = false
@@ -581,6 +564,11 @@ class DownloadActivity : ComponentActivity() {
                         targetDirectory = requireNotNull(allRequestedFiles.firstOrNull()?.targetFile?.parentFile),
                         archiveRoot = requireNotNull(archiveRoot),
                         onRestart = { updateModelOnMain { model.restarted = true } },
+                        // Only the transfer is repeated, not the unpacking.
+                        transfer = { attempt ->
+                            retryDownload({ savedArchive(model).length() },
+                                { context.ensureActive(); Thread.sleep(2_000) }, attempt)
+                        },
                         onInstallationProgress = { progress ->
                             context.ensureActive()
                             val now = SystemClock.elapsedRealtime()
@@ -610,14 +598,19 @@ class DownloadActivity : ComponentActivity() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                ensureActive()
                 Log.e("DownloadActivity", "Model download failed (${DiagnosticFailure.from(error).kind})")
-                markError(model, getString(R.string.download_archive_failed,
-                    error.message ?: error.javaClass.simpleName), error = error)
+                markError(model, if (downloadError(error) == DownloadError.NO_SPACE) noSpaceMessage() else
+                    getString(R.string.download_archive_failed, error.message ?: error.javaClass.simpleName),
+                    error = error)
             }
         }
     }
 
-    private fun savedArchive(model: ModelInfo) = File(filesDir, ".${model.sha256}.archive.download")
+    private fun noSpaceMessage() =
+        getString(R.string.download_insufficient_space, usableBytes(filesDir).megabytes())
+
+    private fun savedArchive(model: ModelInfo) = savedArchiveFile(filesDir, requireNotNull(model.sha256))
 
     private fun updateModelOnMain(update: () -> Unit) {
         lifecycleScope.launch(Dispatchers.Main) {
@@ -653,13 +646,15 @@ class DownloadActivity : ComponentActivity() {
 
     override fun onDestroy() {
         RecognitionModelLifecycle.publishChange()
+        // Cancel first: the interrupted reads below must not count as failures.
+        lifecycleScope.cancel()
         httpClient.dispatcher.cancelAll()
+        diagnosticDownload?.end(DiagnosticEvent.DOWNLOAD_CANCELLED)
         super.onDestroy()
     }
 
     private fun cancel() {
         RecognitionModelLifecycle.publishChange()
-        diagnosticDownload?.end(DiagnosticEvent.DOWNLOAD_CANCELLED)
         val returnIntent = Intent()
         setResult(RESULT_CANCELED, returnIntent)
         finish()
@@ -669,20 +664,19 @@ class DownloadActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    check(allRequestedFiles.all { isValidTargetFile(it) }) {
-                        "Downloaded model files failed validation"
-                    }
                     managedModel?.let { model ->
                         withContext(Dispatchers.Main) { activationPending = true }
                         modelLifecycle.activateInstallation(model) { selection ->
                             if (!intent.getBooleanExtra(EXTRA_PRESERVE_MODEL_SELECTION, false)) updateRecognitionModelSelection(selection)
                         }
-                    } ?: completionMarker?.let { marker ->
-                        marker.parentFile?.mkdirs()
-                        marker.writeText(
-                            "${requireNotNull(intent.getStringExtra(EXTRA_MODEL_ID))}@" +
-                                requireNotNull(intent.getStringExtra(EXTRA_MODEL_VERSION))
-                        )
+                    } ?: run {
+                        check(allRequestedFiles.all { isValidTargetFile(it) }) {
+                            "Downloaded model files failed validation"
+                        }
+                        completionMarker?.let { marker ->
+                            marker.parentFile?.mkdirs()
+                            marker.writeText("${S1MiniModel.ID}@${S1MiniModel.VERSION}")
+                        }
                     }
                     archiveToDownload?.let { savedArchive(it).delete() }
                 }
@@ -711,6 +705,7 @@ class DownloadActivity : ComponentActivity() {
             DiagnosticMetric.DURATION_MS to SystemClock.elapsedRealtime() - downloadStartedMs) +
             if (allRequestedFiles.all { it.expectedSize != null }) mapOf(
                 DiagnosticMetric.EXPECTED_BYTES to allRequestedFiles.sumOf { it.expectedSize!! }) else emptyMap())
+        diagnosticDownload = null
         if (intent.getBooleanExtra(EXTRA_ENABLE_S1_MINI_AFTER_DOWNLOAD, false)) {
             setSettingBlocking(S1_MINI_ENABLED.key, true)
         }
@@ -718,89 +713,31 @@ class DownloadActivity : ComponentActivity() {
         finish()
     }
 
-    private fun obtainModelSizes() {
-        modelsToDownload.forEach {
-            val request =
-                Request.Builder().method("HEAD", null).header("accept-encoding", "identity")
-                    .url(it.url).build()
-
-            httpClient.newCall(request).enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    markError(it)
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    response.use { response ->
-                        var responseSize: Long? = null
-                        try {
-                            responseSize = response.headers["content-length"]?.toLongOrNull()
-                        } catch (e: Exception) {
-                            println("url failed ${it.url}")
-                            println(response.headers)
-                            Log.e("DownloadActivity", "Model download failed (${DiagnosticFailure.from(e).kind})")
-                            markError(it)
-                        }
-
-                        if (response.code != 200) {
-                            println("Bad response code ${response.code}")
-                            markError(it)
-                        }
-
-                        updateModelOnMain {
-                            it.size = responseSize
-                        }
-                    }
-                }
-            })
-        }
-    }
-
-    private fun explicitDownloadRequests(): List<ModelInfo>? {
-        val names = intent.getStringArrayListExtra(EXTRA_DOWNLOAD_FILE_NAMES) ?: return null
-        val urls = intent.getStringArrayListExtra(EXTRA_DOWNLOAD_FILE_URLS)
-            ?: throw IllegalStateException("intent extra `$EXTRA_DOWNLOAD_FILE_URLS` must be specified")
-        val hashes = intent.getStringArrayListExtra(EXTRA_DOWNLOAD_FILE_HASHES)
-            ?: throw IllegalStateException("intent extra `$EXTRA_DOWNLOAD_FILE_HASHES` must be specified")
-        val sizes = intent.getLongArrayExtra(EXTRA_DOWNLOAD_FILE_SIZES)
-            ?: throw IllegalStateException("intent extra `$EXTRA_DOWNLOAD_FILE_SIZES` must be specified")
-
-        if (names.size != urls.size || hashes.size != names.size || sizes.size != names.size || hashes.any { it.isBlank() }) {
-            throw IllegalStateException("download file names, urls, hashes, and sizes must be complete and matching")
-        }
-
-        val targetSubdir = intent.getStringExtra(EXTRA_TARGET_SUBDIR)
-        val targetDir = managedModel?.let(modelLifecycle::downloadDirectory) ?: if (targetSubdir != null) {
-            File(filesDir, targetSubdir)
-        } else {
-            filesDir
-        }
-
+    private fun modelDownloadRequests(model: RecognitionModel): List<ModelInfo> {
+        val targetDir = managedModel?.let(modelLifecycle::downloadDirectory)
+            ?: File(filesDir, model.directoryName)
         targetDir.mkdirs()
+        completionMarker = File(targetDir, model.completionMarker)
 
-        completionMarker = intent.getStringExtra(EXTRA_COMPLETION_MARKER)?.let {
-            File(targetDir, it)
-        }
-
-        intent.getStringExtra(EXTRA_ARCHIVE_URL)?.let { url ->
-            archiveRoot = requireNotNull(intent.getStringExtra(EXTRA_ARCHIVE_ROOT))
+        model.archive?.let { archive ->
+            archiveRoot = model.archiveRoot
             archiveToDownload = ModelInfo(
-                name = requireNotNull(intent.getStringExtra(EXTRA_ARCHIVE_NAME)),
-                url = url,
-                sha256 = requireNotNull(intent.getStringExtra(EXTRA_ARCHIVE_HASH)),
-                expectedSize = intent.getLongExtra(EXTRA_ARCHIVE_SIZE, -1L).also { require(it > 0L) },
-                size = intent.getLongExtra(EXTRA_ARCHIVE_SIZE, -1L)
+                name = archive.name,
+                url = archive.url,
+                sha256 = archive.sha256,
+                expectedSize = archive.sizeBytes,
+                size = archive.sizeBytes
             )
         }
 
-        return names.indices.map { index ->
+        return model.artifacts.map {
             ModelInfo(
-                name = names[index],
-                url = urls[index],
-                targetFile = File(targetDir, names[index]),
-                sha256 = hashes[index],
-                expectedSize = sizes[index],
-                size = sizes[index],
-                progress = 0.0f
+                name = it.name,
+                url = it.url,
+                targetFile = File(targetDir, it.name),
+                sha256 = it.sha256,
+                expectedSize = it.sizeBytes,
+                size = it.sizeBytes
             )
         }
     }
@@ -810,50 +747,89 @@ class DownloadActivity : ComponentActivity() {
             ?: throw IllegalStateException("intent extra `models` must be specified for DownloadActivity")
 
         return models.map {
+            val model = requireNotNull(whisperModel(it)) { "Unknown Whisper model" }
             ModelInfo(
                 name = it,
                 url = "https://voiceinput.futo.org/VoiceInput/${it}",
                 targetFile = File(filesDir, it),
-                size = null,
-                progress = 0.0f
+                sha256 = model.ggml.digest,
+                expectedSize = model.sizeBytes,
+                size = model.sizeBytes
             )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // A running download or installation keeps going; a prompt or a stopped failure is replaced.
+        if (!isDownloading || modelsToDownload.any { it.error } &&
+            modelsToDownload.all { it.error || it.finished }) {
+            setIntent(intent)
+            recreate()
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // A restored activity may still contain a manifest from an older app version.
-        managedModel = intent.refreshRecognitionModel()
-        allRequestedFiles = explicitDownloadRequests() ?: legacyDownloadRequests()
-        intent.getStringExtra(EXTRA_DOWNLOAD_SOURCE)?.let { source ->
-            val transferBytes = archiveToDownload?.expectedSize
-                ?: allRequestedFiles.sumOf { it.expectedSize ?: 0L }
-            confirmation = DownloadConfirmation(
-                source = source,
-                transferBytes = transferBytes,
-                requiredFreeSpaceBytes = (intent.getLongExtra(EXTRA_REQUIRED_FREE_SPACE, transferBytes) -
-                    (archiveToDownload?.let { savedArchive(it).length().coerceAtMost(transferBytes) } ?: 0L))
-                    .coerceAtLeast(0L),
-                // Cheap first value; the IO block below adds clearable cache.
-                availableBytes = usableBytes(filesDir),
-                cellular = isCellularNetwork()
-            )
+        // Only the id travels, so a restored activity uses the manifest of the installed app version.
+        val id = intent.getStringExtra(EXTRA_MODEL_ID)
+        val model = id?.let { requestedModel(it, listOfNotNull(testModel)) }
+        if (id != null && model == null) {
+            finish()
+            return
+        }
+        managedModel = model?.takeUnless { it.id == S1MiniModel.ID }
+        allRequestedFiles = model?.let(::modelDownloadRequests) ?: legacyDownloadRequests()
+        val transferBytes = archiveToDownload?.expectedSize ?: allRequestedFiles.sumOf { it.size }
+        confirmation = DownloadConfirmation(
+            source = model?.source ?: "voiceinput.futo.org",
+            transferBytes = transferBytes,
+            requiredFreeSpaceBytes = ((model?.requiredFreeSpaceBytes ?: transferBytes) -
+                (archiveToDownload?.let { savedArchive(it).length().coerceAtMost(transferBytes) } ?: 0L))
+                .coerceAtLeast(0L),
+            // Cheap first value; the IO block below adds clearable cache.
+            availableBytes = usableBytes(filesDir),
+            cellular = isCellularNetwork()
+        )
+        // Hashing files that are already here can take a while.
+        setContent {
+            UixThemeAuto {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    Column { LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp)) }
+                }
+            }
         }
         lifecycleScope.launch {
             modelsToDownload = withContext(Dispatchers.IO) {
-                val incomplete = incompleteDownloads(allRequestedFiles, ::isValidTargetFile)
-                if (archiveToDownload == null) {
-                    val retained = allRequestedFiles.sumOf { model ->
-                        if (model !in incomplete) model.expectedSize ?: model.targetFile.length()
-                        else model.expectedSize?.let { retainedDownloadBytes(model.targetFile, it) } ?: 0L
+                if (modelDownloadMutex.tryLock()) {
+                    try {
+                        removeStaleDownloads(filesDir, RecognitionModelCatalog.models + S1MiniModel.model)
+                    } finally {
+                        modelDownloadMutex.unlock()
                     }
+                }
+                val incomplete = incompleteDownloads(allRequestedFiles, ::isValidTargetFile)
+                val archive = archiveToDownload
+                if (archive == null) {
+                    val partial = incomplete.sumOf { model ->
+                        retainedDownloadBytes(model.targetFile, requireNotNull(model.expectedSize))
+                    }
+                    val complete = allRequestedFiles.filter { it !in incomplete }.sumOf { it.size }
+                    // Complete files of a managed model wait in staging; other ones are installed.
+                    hasPartialDownload = partial > 0 || managedModel != null && incomplete.isNotEmpty() && complete > 0
                     confirmation = confirmation?.let {
-                        it.copy(requiredFreeSpaceBytes = (it.requiredFreeSpaceBytes - retained).coerceAtLeast(0L),
+                        it.copy(requiredFreeSpaceBytes = (it.requiredFreeSpaceBytes - partial - complete).coerceAtLeast(0L),
                             availableBytes = allocatableBytes(filesDir))
                     }
                 } else {
-                    confirmation = confirmation?.copy(availableBytes = allocatableBytes(filesDir))
+                    hasPartialDownload = incomplete.isNotEmpty() && savedArchive(archive).length() > 0
+                    // Unpacking first removes what an interrupted one left.
+                    val unpacked = if (incomplete.isEmpty()) 0L else allRequestedFiles.sumOf { it.targetFile.length() }
+                    confirmation = confirmation?.let {
+                        it.copy(requiredFreeSpaceBytes = (it.requiredFreeSpaceBytes - unpacked).coerceAtLeast(0L),
+                            availableBytes = allocatableBytes(filesDir))
+                    }
                 }
                 if (archiveToDownload != null && incomplete.isNotEmpty()) {
                     listOf(requireNotNull(archiveToDownload))
@@ -861,14 +837,16 @@ class DownloadActivity : ComponentActivity() {
                     incomplete
                 }
             }
-            if (modelsToDownload.isEmpty() && managedModel == null) {
+            if (modelsToDownload.isEmpty()) {
+                // Everything is already here and only needs installing.
+                isDownloading = true
+                updateContent()
                 downloadsFinished()
                 return@launch
             }
 
             isDownloading = false
             updateContent()
-            if (modelsToDownload.any { it.size == null }) obtainModelSizes()
         }
     }
 

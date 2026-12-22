@@ -35,7 +35,7 @@ class DownloadRetryTest {
             })
         }
         val store = RecognitionModelStore(temporaryFolder.root)
-        val directory = store.modelDirectory(model).apply { mkdirs() }
+        val directory = store.stagingDirectory(model).apply { mkdirs() }
         listOf("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
             .forEach { File(directory, it).writeText("valid") }
         val requests = model.artifacts.map {
@@ -48,17 +48,20 @@ class DownloadRetryTest {
 
         assertFalse(store.isInstalled(model))
         assertTrue(pending().isEmpty())
-        assertTrue(store.completeInstall(model))
-        assertTrue(store.isInstalled(model, verifyHashes = true))
+        assertTrue(store.validateStaged(model))
         assertFalse(File(directory, "test_wavs").exists())
 
         File(directory, "tokens.txt").writeText("wrong")
         assertEquals(listOf("tokens.txt"), pending().map { it.name })
-        assertFalse(store.completeInstall(model))
+        assertFalse(store.validateStaged(model))
         assertFalse(store.isInstalled(model))
         File(directory, "tokens.txt").writeText("no")
         assertEquals(listOf("tokens.txt"), pending().map { it.name })
-        assertFalse(store.completeInstall(model))
+        assertFalse(store.validateStaged(model))
         assertEquals("valid", File(directory, "encoder.int8.onnx").readText())
+        File(directory, "tokens.txt").writeText("valid")
+        assertTrue(store.validateStaged(model))
+        store.activateStaged(model)
+        assertTrue(store.isInstalled(model, verifyHashes = true))
     }
 }

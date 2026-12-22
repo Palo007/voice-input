@@ -89,6 +89,7 @@ class ModelFileDownloadTest {
         assertEquals(1, restarts)
         assertEquals(listOf("bytes=4-13", null), requests)
         assertArrayEquals(bytes, target.readBytes())
+        assertArrayEquals(arrayOf("model.bin"), temporary.root.list())
     }
 
     @Test fun interruptedFallbackResumesItsContiguousPartialFile() = runBlocking {
@@ -127,6 +128,7 @@ class ModelFileDownloadTest {
         downloadModelFile(client, "https://example.com/model", target, 14, hash(bytes))
         assertEquals(listOf("bytes=0-13", null, "bytes=4-"), requests)
         assertArrayEquals(bytes, target.readBytes())
+        assertArrayEquals(arrayOf("model.bin"), temporary.root.list())
     }
 
     @Test fun rejectsInvalidResponsesWithoutReplacingExistingTarget() = runBlocking {
@@ -219,6 +221,64 @@ class ModelFileDownloadTest {
         java.io.RandomAccessFile(temporary.root.resolve("large.bin.download"), "rw").use { it.setLength(size) }
         temporary.root.resolve("large.bin.download.range3").writeText("4096")
         assertEquals(4096L, retainedDownloadBytes(target, size))
+    }
+
+    @Test fun lostConnectionsResumeWithoutATap() = runBlocking {
+        val bytes = "complete model".toByteArray()
+        val target = temporary.root.resolve("model.bin")
+        val requests = mutableListOf<String>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val range = requireNotNull(chain.request().header("Range"))
+            requests += range
+            val start = range.removePrefix("bytes=").substringBefore('-').toInt()
+            // The first two answers break off after four bytes.
+            val sent = if (requests.size < 3) 4 else bytes.size - start
+            val buffer = Buffer().write(bytes, start, sent)
+            val source = object : ForwardingSource(buffer) {
+                override fun read(sink: Buffer, byteCount: Long): Long {
+                    if (buffer.size == 0L && requests.size < 3) throw IOException("Disconnected")
+                    return super.read(sink, byteCount)
+                }
+            }.buffer()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(206).message("OK")
+                .header("Content-Range", "bytes $start-13/14")
+                .body(object : ResponseBody() {
+                    override fun contentType() = null
+                    override fun contentLength() = (bytes.size - start).toLong()
+                    override fun source() = source
+                }).build()
+        }.build()
+        var pauses = 0
+        retryDownload({ retainedDownloadBytes(target, 14) }, { pauses++ }) {
+            downloadModelFile(client, "https://example.com/model", target, 14, hash(bytes))
+        }
+        assertEquals(listOf("bytes=0-13", "bytes=4-13", "bytes=8-13"), requests)
+        assertEquals(2, pauses)
+        assertArrayEquals(bytes, target.readBytes())
+    }
+
+    @Test fun retriesStopAfterFiveFailuresAndNeverRepeatARefusal() {
+        var attempts = 0
+        assertThrows(IOException::class.java) {
+            retryDownload({ 0L }, {}) { attempts++; throw IOException("offline") }
+        }
+        assertEquals(6, attempts)
+        attempts = 0
+        assertThrows(DownloadRejected::class.java) {
+            retryDownload({ 0L }, {}) { attempts++; throw DownloadRejected("HTTP 404") }
+        }
+        assertEquals(1, attempts)
+    }
+
+    @Test fun nestedTargetsGetTheirParentFolders() = runBlocking {
+        val bytes = "valid".toByteArray()
+        val target = temporary.root.resolve("model/nested/file.bin")
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(206).message("OK")
+                .header("Content-Range", "bytes 0-4/5").body(bytes.toResponseBody()).build()
+        }.build()
+        downloadModelFile(client, "https://example.com/model", target, 5, hash(bytes))
+        assertArrayEquals(bytes, target.readBytes())
     }
 
     private fun hash(bytes: ByteArray) = MessageDigest.getInstance("SHA-256")
