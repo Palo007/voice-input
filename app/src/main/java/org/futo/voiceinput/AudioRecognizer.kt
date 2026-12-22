@@ -3,6 +3,7 @@ package org.futo.voiceinput
 import org.futo.voiceinput.diagnostics.DiagnosticFailure
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -54,8 +55,6 @@ import org.futo.voiceinput.settings.ENABLE_30S_LIMIT
 import org.futo.voiceinput.settings.END_OF_SPEECH_PROFILE
 import org.futo.voiceinput.settings.IS_VAD_ENABLED
 import org.futo.voiceinput.settings.MANUAL_STOP_DRAIN_MS
-import org.futo.voiceinput.settings.ASR4ALL_VARIANT
-import org.futo.voiceinput.settings.NEMOTRON_PROFILE
 import org.futo.voiceinput.settings.PARAKEET_KEEP_WARM
 import org.futo.voiceinput.settings.PARAKEET_KEEP_TWO_WARM
 import org.futo.voiceinput.settings.PARAKEET_KEEP_WARM_TIMEOUT_MS
@@ -69,7 +68,6 @@ import org.futo.voiceinput.settings.EDIT_BUTTONS_WHILE_DICTATING
 import org.futo.voiceinput.settings.SpeechBackendType
 import org.futo.voiceinput.settings.getSetting
 import org.futo.voiceinput.parakeet.ParakeetEngineLease
-import org.futo.voiceinput.parakeet.parakeetUnifiedRecognitionModel
 import org.futo.voiceinput.backend.SpeechBackend
 import org.futo.voiceinput.backend.StreamingSpeechBackend
 import org.futo.voiceinput.backend.prepareRecordingFinalization
@@ -80,9 +78,11 @@ import org.futo.voiceinput.recognition.DictationLanguage
 import org.futo.voiceinput.recognition.LanguageRouting
 import org.futo.voiceinput.recognition.SwitchSegments
 import org.futo.voiceinput.recognition.PauseChunker
+import org.futo.voiceinput.recognition.decodeLiveTextGroup
 import org.futo.voiceinput.parakeet.ParakeetEngineManager
 import org.futo.voiceinput.recognition.RecognitionRuntimeCallbacks
 import org.futo.voiceinput.recognition.loadOrCloseOnFailure
+import org.futo.voiceinput.recognition.savedRecognitionModelSelection
 import org.futo.voiceinput.settings.toSpeechBackendType
 import org.futo.voiceinput.settings.toEndOfSpeechProfile
 import java.nio.FloatBuffer
@@ -96,6 +96,7 @@ private const val AUDIO_READ_SIZE = 1600
 private const val AUTO_STOP_DRAIN_MS = 100L
 private const val PARAKEET_AUTO_STOP_DRAIN_MS = 300L
 private const val FINAL_SILENCE_PAD_MS = 200
+private const val RECORDER_RETRY_MS = 100L
 /** How often live text at pauses looks for a finished piece. */
 private const val LIVE_TEXT_POLL_MS = 250L
 private const val LIVE_TEXT_ANALYSIS_SAMPLES = AUDIO_SAMPLE_RATE * 30
@@ -117,7 +118,7 @@ private enum class AppendResult {
 }
 
 internal object RecordingSessionPolicy {
-    fun shouldRetryRecorderInitialization(failedAttempt: Int) = failedAttempt <= 32
+    fun shouldRetryRecorderInitialization(failedAttempt: Int) = failedAttempt < 2
     fun shouldReportRecorderReadFailure(readCount: Int, stopping: Boolean) = readCount <= 0 && !stopping
     fun shouldAcceptSamples(stopReason: StopReason?, captureGeneration: Long, currentGeneration: Long) =
         stopReason != StopReason.Cancel && captureGeneration == currentGeneration
@@ -267,6 +268,9 @@ abstract class RecordingSession {
     private var backupId: Pair<Long, String>? = null
     private class CaptureEvidence {
         var samples = 0L
+        /** Input level for the log line of debug builds. */
+        var sumSquares = 0.0
+        var peak = 0f
         var vadFrames = 0L
         var speechFrames = 0L
         var drainSamples = 0L
@@ -302,17 +306,24 @@ abstract class RecordingSession {
 
     private var canExpandSpace = true
 
-    /** Transcripts of the audio before each SK | EN switch while speaking, in order. Guarded by this. */
     private class DecodedSegment(val text: String, val language: String?)
-    private val decodedSegments = mutableListOf<DecodedSegment>()
-    /** First sample not yet transcribed by an earlier model; the final model decodes from here. Guarded by this. */
+    /** Finished text in order: closed live-text groups and the audio before an SK | EN switch. Guarded by this. */
+    private var decodedSegments = emptyList<DecodedSegment>()
+    /** First sample after [decodedSegments]: the open group starts here, and so does the final decode. Guarded by this. */
     private var segmentStart = 0
     /**
-     * Dictation editing (EDIT_BUTTONS_WHILE_DICTATING): segments the editor accepted as live text,
-     * and segments the user made permanent by editing. Frozen segments are never sent again, so
-     * live and final text after an edit contain only newer segments. Guarded by this.
+     * Live text of [segmentStart] until [end], decoded again with more audio at each pause. [cuts] are
+     * the pauses in it, with the group's text up to there when it was decoded from the current start.
      */
-    private var shownSegments = 0
+    private class OpenGroup(val segment: DecodedSegment, val end: Int, val cuts: Map<Int, String?>)
+    private var openGroup: OpenGroup? = null
+    /** What the editor last accepted as live text: these segments, for the audio before [end]. Guarded by this. */
+    private class ShownText(val segments: List<DecodedSegment>, val end: Int)
+    private var shownText: ShownText? = null
+    /**
+     * Segments the user made permanent by editing. They are never sent again, so live and final
+     * text after an edit contain only newer segments. Guarded by this.
+     */
     private var frozenSegments = 0
     private var editedWhileDictating = false
     /** Editing buttons are shown for this dictation; transcript cleanup is then skipped. Written in create(). */
@@ -327,11 +338,13 @@ abstract class RecordingSession {
 
     @Synchronized
     private fun clearCapturedSamples() {
-        floatSamples.clear()
+        if (floatSamples.capacity() > AUDIO_SAMPLE_RATE * 30) floatSamples = FloatBuffer.allocate(AUDIO_SAMPLE_RATE * 30)
+        else floatSamples.clear()
         waveform.clear()
-        decodedSegments.clear()
+        decodedSegments = emptyList()
         segmentStart = 0
-        shownSegments = 0
+        openGroup = null
+        shownText = null
         frozenSegments = 0
     }
 
@@ -339,16 +352,21 @@ abstract class RecordingSession {
     private fun capturedSampleCount(): Int = floatSamples.position()
 
     @Synchronized
-    private fun copyCapturedSamples(from: Int, to: Int): FloatArray = floatSamples.array().copyOfRange(from, to)
+    private fun copyCapturedSamples(from: Int, to: Int): FloatArray {
+        val samples = floatSamples.array()
+        // After a reset a decode of the old recording may still ask for audio that is gone.
+        return if (from in 0..minOf(to, samples.size)) samples.copyOfRange(from, to) else FloatArray(maxOf(0, to - from))
+    }
 
     /**
-     * True when live text already shows everything spoken: pieces were decoded and the audio after
-     * the last one holds no speech. Stop then skips the recorder drain and the final decode.
+     * True when live text already holds everything spoken: the audio after the last decoded pause
+     * holds no speech. Stop then skips the recorder drain and the final decode.
      */
     @Synchronized
     private fun remainingAudioIsSilent(): Boolean {
-        if (decodedSegments.isEmpty() || backend is StreamingSpeechBackend) return false
-        val start = segmentStart
+        val open = openGroup
+        if ((decodedSegments.isEmpty() && open == null) || backend is StreamingSpeechBackend) return false
+        val start = open?.end ?: segmentStart
         val end = capturedSampleCount()
         val referenceStart = maxOf(0, start - LIVE_TEXT_ANALYSIS_SAMPLES)
         return PauseChunker.isSilentTail(copyCapturedSamples(referenceStart, start), copyCapturedSamples(start, end))
@@ -362,7 +380,12 @@ abstract class RecordingSession {
     private fun expandSpaceIfAllowed(): Boolean {
         if(canExpandSpace) {
             // Allocate an extra 30 seconds
-            val newSampleBuffer = FloatBuffer.allocate(floatSamples.capacity() + 16000 * 30)
+            val newSampleBuffer = try {
+                FloatBuffer.allocate(floatSamples.capacity() + 16000 * 30)
+            } catch (_: OutOfMemoryError) {
+                // Ends the recording like the duration limit; what was said so far is transcribed.
+                return false
+            }
             newSampleBuffer.put(floatSamples.array(), 0, floatSamples.capacity() - floatSamples.remaining())
             floatSamples = newSampleBuffer
             return true
@@ -378,12 +401,8 @@ abstract class RecordingSession {
     protected abstract fun finished(result: String): Boolean
     protected abstract fun failed(error: Throwable)
     protected abstract fun languageDetected(result: String)
-    protected abstract fun partialResult(result: String)
-    /** Live text at pauses; returns true when the editor accepted it. */
-    protected open fun livePartialResult(result: String): Boolean {
-        partialResult(result)
-        return false
-    }
+    /** Returns true when the editor accepted the text. */
+    protected abstract fun partialResult(result: String): Boolean
     /** Whether this dictation shows the editing buttons. Called on the main thread. */
     protected open fun dictationEditingChanged(enabled: Boolean) {}
 
@@ -391,29 +410,42 @@ abstract class RecordingSession {
     val isDictationEditingActive: Boolean get() = dictationEditing
 
     /**
-     * Once the host has committed the live text, before it applies an edit: the segments shown so
-     * far become permanent. Call on the main thread. False when editing is not active for this dictation.
+     * Once the host has committed the live text, before it applies an edit: the text shown so far
+     * becomes permanent and its audio is not decoded again. Call on the main thread. False when
+     * live text of this dictation cannot be made permanent (none from pauses, no editing).
      */
     fun freezeLiveText(): Boolean = synchronized(this) {
-        if (!dictationEditing) return false
-        frozenSegments = maxOf(frozenSegments, shownSegments)
+        val shown = shownText
+        if (!dictationEditing && shown == null) return false
+        if (shown != null) {
+            // Text decoded since then is not in the field; its audio is decoded again.
+            decodedSegments = shown.segments
+            segmentStart = shown.end
+            openGroup = null
+            shownText = null
+            frozenSegments = shown.segments.size
+        }
         editedWhileDictating = true
         true
     }
 
-    /** Sends the decoded segments after the frozen ones as live text. Main thread. */
+    /** Sends the text after the frozen segments as live text. Main thread. */
     private fun deliverLiveText() {
-        val (text, count) = synchronized(this) {
-            SwitchSegments.join(decodedSegments.drop(frozenSegments).map { it.text }) to decodedSegments.size
+        val (text, sent) = synchronized(this) {
+            val open = openGroup
+            SwitchSegments.join(decodedSegments.drop(frozenSegments).map { it.text } +
+                listOfNotNull(open?.let { SwitchSegments.withoutLastPeriod(it.segment.text) })) to
+                ShownText(decodedSegments + listOfNotNull(open?.segment), open?.end ?: segmentStart)
         }
-        if (livePartialResult(PersonalVocabulary.apply(text, personalVocabulary))) {
-            synchronized(this) { shownSegments = maxOf(shownSegments, count) }
+        diagnostics?.partial(text.length)
+        // The editor may call freezeLiveText() from here when it finds that the user moved the cursor.
+        if (partialResult(PersonalVocabulary.apply(text, personalVocabulary))) {
+            synchronized(this) { shownText = sent }
         }
     }
     protected abstract fun decodingStatus(status: RunState)
 
     protected abstract fun loading()
-    protected abstract fun needParakeetModelDownload()
     protected abstract fun needRecognitionModelDownload(model: RecognitionModel)
     protected abstract fun needWhisperModelDownload(models: List<ModelData>)
     protected abstract fun needPermission()
@@ -559,11 +591,7 @@ abstract class RecordingSession {
             loadModelJobToJoin?.join()
             withContext(Dispatchers.IO) { runCatching { backupToClose?.close() } }
             try {
-                if (parakeetLeaseToRelease != null) {
-                    modelLifecycle.release(parakeetLeaseToRelease.lease, lifecycleScope)
-                } else if (backendToClose != null) {
-                    modelLifecycle.release(backendToClose, lifecycleScope)
-                }
+                (parakeetLeaseToRelease?.lease ?: backendToClose)?.let { releaseKeepingWarm(it) }
             } finally { modelSessionToRelease?.close() }
         }
     }
@@ -607,15 +635,14 @@ abstract class RecordingSession {
     internal suspend fun loadModelInner(
         loadBackend: suspend (Context, RecognitionModelSelection, RecognitionRuntimeCallbacks) -> SpeechBackend =
             { context, selection, callbacks ->
-                // Dictation never writes the saved model choice; it only reads it (see language routing).
-                modelLifecycle.load(context, selection, callbacks, persistSelection = false)
+                modelLifecycle.load(context, selection, callbacks)
             }
     ) {
         val loadGeneration = recognitionGeneration
         val report = diagnostics
         val loadStarted = SystemClock.elapsedRealtime()
         try {
-            val selection = liveBenchmarkSession?.selection ?: sessionSelection ?: savedSelection()
+            val selection = liveBenchmarkSession?.selection ?: sessionSelection ?: context.savedRecognitionModelSelection()
             runCatching {
                 report?.event(DiagnosticEvent.MODEL_LOAD_STARTED, configuration = DiagnosticConfiguration(
                     runtime = selection.runtimeId,
@@ -668,9 +695,7 @@ abstract class RecordingSession {
                 }
             }
             if (!published) {
-                withContext(NonCancellable) {
-                    modelLifecycle.release(loadedBackend, lifecycleScope)
-                }
+                releaseKeepingWarm(loadedBackend)
                 throw CancellationException("Recognition was reset while the model loaded")
             }
             (loadedBackend as? StreamingSpeechBackend)?.let(::startStreaming)
@@ -679,23 +704,16 @@ abstract class RecordingSession {
                 mapOf(DiagnosticMetric.DURATION_MS to SystemClock.elapsedRealtime() - loadStarted))
         } catch (error: CancellationException) {
             throw error
-        } catch(e: OutOfMemoryError) {
-            report?.event(DiagnosticEvent.MODEL_LOAD_FAILED, error = e)
-            if (loadGeneration != recognitionGeneration) {
-                throw CancellationException("Recognition was reset while loading the model")
-            }
-            decodingStatus(RunState.OOMError)
+        } catch (error: Throwable) {
+            if (error !is Exception && error !is OutOfMemoryError) throw error
+            report?.event(DiagnosticEvent.MODEL_LOAD_FAILED, error = error)
+            if (loadGeneration != recognitionGeneration) return
             try {
                 closeFailedBackend(loadGeneration)
             } catch (closeError: Exception) {
-                e.addSuppressed(closeError)
+                error.addSuppressed(closeError)
             }
-            withContext(Dispatchers.Main) { failRecognition(e, loadGeneration) }
-        } catch (error: Exception) {
-            report?.event(DiagnosticEvent.MODEL_LOAD_FAILED, error = error)
-            if (loadGeneration == recognitionGeneration) {
-                withContext(Dispatchers.Main) { failRecognition(error, loadGeneration) }
-            }
+            withContext(Dispatchers.Main) { failRecognition(error, loadGeneration) }
         }
     }
 
@@ -733,15 +751,9 @@ abstract class RecordingSession {
     private var whisperCaption: String? = null
     private var modelSessionJob: Job? = null
 
-    private suspend fun savedSelection() = RecognitionModelSelection(
-        runtimeId = context.getSetting(SPEECH_BACKEND),
-        nemotronVariantId = context.getSetting(NEMOTRON_PROFILE),
-        asr4allVariantId = context.getSetting(ASR4ALL_VARIANT)
-    )
-
     private fun routedSelection(language: DictationLanguage?): RecognitionModelSelection? {
         val base = baseSelection ?: return null
-        val runtime = LanguageRouting.routeRuntime(base.runtimeId, routingAvailable, slovakInstalled = true, language)
+        val runtime = LanguageRouting.routeRuntime(base.runtimeId, routingAvailable, language)
         return if (runtime == base.runtimeId) base else RecognitionModelSelection(runtimeId = runtime)
     }
 
@@ -765,7 +777,7 @@ abstract class RecordingSession {
         val type = selection.runtimeId.toSpeechBackendType()
         val model = modelLifecycle.readiness(selection)?.model
         sessionSelection = selection
-        routingLanguage = LanguageRouting.cleanupLanguage(routingAvailable, slovakInstalled = true, dictationLanguage)
+        routingLanguage = LanguageRouting.cleanupLanguage(routingAvailable, dictationLanguage)
         selectedManagedModel = model
         selectedModelName = modelCaption(model, type)
     }
@@ -807,7 +819,7 @@ abstract class RecordingSession {
         val loading = synchronized(this) { loadModelJob != null || backendForGeneration(generation) != null }
         if (next == previous) {
             dictationLanguage = language
-            routingLanguage = LanguageRouting.cleanupLanguage(routingAvailable, slovakInstalled = true, language)
+            routingLanguage = LanguageRouting.cleanupLanguage(routingAvailable, language)
             return true
         }
         val previousType = previous.runtimeId.toSpeechBackendType()
@@ -871,8 +883,8 @@ abstract class RecordingSession {
 
     /**
      * Transcribes the audio before the tap ([segmentStart] to a quiet point near [tapSample]) with the
-     * model that was active then, so the next model only gets the rest. Keeps the audio for the next
-     * model when there is too little of it or the decode fails, so nothing is dropped.
+     * model that was active then, so the next model only gets the rest. When there is too little new
+     * audio or the decode fails, the open group's text is kept and the audio after it goes to the next model.
      */
     private suspend fun decodeSegmentBeforeSwitch(
         generation: Long,
@@ -880,25 +892,49 @@ abstract class RecordingSession {
         tapSample: Int,
         language: String?
     ) {
-        val start = synchronized(this) { segmentStart }
-        if (tapSample - start < SwitchSegments.MIN_SEGMENT_SAMPLES) return
-        val audio = copyCapturedSamples(start, tapSample)
-        val cut = SwitchSegments.quietCut(audio, start, tapSample)
-        val text = try {
-            oldBackend.transcribe(audio.copyOf(cut - start))
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Throwable) {
-            // Includes OutOfMemoryError: the audio stays with the next model instead of being lost.
-            if (error !is Exception && error !is OutOfMemoryError) throw error
-            Log.e("AudioRecognizer", "Decoding before the model switch failed (${DiagnosticFailure.from(error).kind})")
-            return
+        val showText = context.getSetting(LIVE_TEXT_AT_PAUSES)
+        while (true) {
+            val (start, open) = synchronized(this) { segmentStart to openGroup }
+            val from = open?.end ?: start
+            var cut = from
+            var text: String? = null
+            if (tapSample - from >= SwitchSegments.MIN_SEGMENT_SAMPLES) {
+                cut = SwitchSegments.quietCut(copyCapturedSamples(from, tapSample), from, tapSample)
+                if (cut - start >= SwitchSegments.MIN_SEGMENT_SAMPLES) {
+                    text = transcribeOrNull(oldBackend, start, cut)
+                        ?.takeIf { it.isNotBlank() || open?.segment?.text.isNullOrBlank() }
+                }
+            }
+            val segment = text?.let {
+                DecodedSegment(it, SwitchSegments.cleanupLanguage(listOf(open?.segment?.language), language))
+            } ?: open?.segment ?: return
+            val end = if (text != null) cut else from
+            val stored = withContext(Dispatchers.Main) {
+                synchronized(this@RecordingSession) {
+                    if (generation != recognitionGeneration) return@withContext true
+                    // An edit made the open group permanent meanwhile: decode only the rest.
+                    if (segmentStart != start) return@withContext false
+                    decodedSegments += segment
+                    segmentStart = end
+                    openGroup = null
+                }
+                if (showText) deliverLiveText()
+                // Delivery may find a moved cursor and freeze less than this: decode the rest here too.
+                segmentStart >= end || generation != recognitionGeneration
+            }
+            if (stored) return
         }
-        synchronized(this) {
-            if (generation != recognitionGeneration || segmentStart != start) return
-            decodedSegments += DecodedSegment(text, language)
-            segmentStart = cut
-        }
+    }
+
+    /** Null when the model fails, also for lack of memory; the audio is then decoded another way. */
+    private suspend fun transcribeOrNull(speechBackend: SpeechBackend, from: Int, to: Int): String? = try {
+        speechBackend.transcribe(copyCapturedSamples(from, to))
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Throwable) {
+        if (error !is Exception && error !is OutOfMemoryError) throw error
+        Log.e("AudioRecognizer", "Decoding part of the recording failed (${DiagnosticFailure.from(error).kind})")
+        null
     }
 
     /** Releases this recording's engine and loads the routed model. Stop waits for this job. */
@@ -924,15 +960,9 @@ abstract class RecordingSession {
                             decodeSegmentBeforeSwitch(generation, old, tapSample, previousLanguage)
                         }
                     } finally {
-                        withContext(NonCancellable) {
-                            if (oldLease != null) {
-                                // With one engine allowed it is closed before the new load. With two it stays
-                                // loaded, so switching back needs no reload.
-                                val keepTwo = context.getSetting(PARAKEET_KEEP_WARM) && context.getSetting(PARAKEET_KEEP_TWO_WARM)
-                                modelLifecycle.release(oldLease.lease, lifecycleScope, keepWarm = keepTwo,
-                                    timeoutMs = context.getSetting(PARAKEET_KEEP_WARM_TIMEOUT_MS))
-                            } else if (oldBackend != null) modelLifecycle.release(oldBackend, lifecycleScope)
-                        }
+                        // With one engine allowed it is closed before the new load. With two it stays
+                        // loaded, so switching back needs no reload.
+                        (oldLease?.lease ?: oldBackend)?.let { releaseKeepingWarm(it, forSwitch = true) }
                     }
                     // The decode above takes seconds; a reset meanwhile must not load an engine for the next dictation.
                     if (generation != recognitionGeneration || stopReason == StopReason.Cancel) return@withContext
@@ -951,10 +981,10 @@ abstract class RecordingSession {
 
         createJob?.cancel()
         createJob = lifecycleScope.launch {
-            val base = liveBenchmarkSession?.selection ?: savedSelection()
+            val base = liveBenchmarkSession?.selection ?: context.savedRecognitionModelSelection()
             baseSelection = base
             routingAvailable = liveBenchmarkSession == null &&
-                LanguageRouting.isActive(context.getSetting(ROUTE_BY_LANGUAGE), slovakModelInstalled())
+                context.getSetting(ROUTE_BY_LANGUAGE) && slovakModelInstalled()
             whisperCaption = if (base.runtimeId.toSpeechBackendType() == SpeechBackendType.WhisperGGML) {
                 context.selectedWhisperModelsForCurrentSettings(forcedLanguage).joinToString(" / ") {
                     it.name.substringBefore(" (")
@@ -964,7 +994,7 @@ abstract class RecordingSession {
                 DictationLanguage.values().mapNotNull { routedSelection(it) }.distinct()
                     .filter { isInstalled(it) }.map { it.runtimeId }.toSet()
             } else null
-            // Editing needs segments that never change: offline Parakeet with live text at pauses,
+            // Editing needs live text that can be made permanent: offline Parakeet with live text at pauses,
             // for every model the SK | EN button may route to.
             val runtimes = if (routingAvailable) DictationLanguage.values().mapNotNull { routedSelection(it)?.runtimeId }
                 else listOf(base.runtimeId)
@@ -1044,8 +1074,8 @@ abstract class RecordingSession {
         permissionRejected()
     }
 
-    private fun readRecorder(activeRecorder: AudioRecord, samples: ShortArray, mode: Int): Int = try {
-        activeRecorder.read(samples, 0, AUDIO_READ_SIZE, mode)
+    private fun readRecorder(activeRecorder: AudioRecord, samples: ShortArray): Int = try {
+        activeRecorder.read(samples, 0, AUDIO_READ_SIZE, AudioRecord.READ_BLOCKING)
     } catch (_: RuntimeException) {
         AudioRecord.ERROR_INVALID_OPERATION
     }
@@ -1068,19 +1098,52 @@ abstract class RecordingSession {
             }
             val current = synchronized(this@RecordingSession) {
                 if (generation != recognitionGeneration || modelSession != null) false else {
-                    lease?.let { modelSession = generation to it }
+                    modelSession = generation to lease
                     true
                 }
             }
-            if (!current) { lease?.close(); return@launch }
+            if (!current) { lease.close(); return@launch }
             try { startRecording() } catch (failure: Throwable) {
-                releaseModelSession(generation)
-                throw failure
+                if (failure !is Exception || failure is CancellationException) {
+                    releaseModelSession(generation)
+                    throw failure
+                }
+                failRecognition(failure, generation)
             }
         }
     }
 
-    private fun startRecording(numTries: Int = 0) {
+    /**
+     * Null when a reset came while waiting for a busy microphone. The permission is checked before
+     * recording starts; if it is taken away since, [startRecording] catches the SecurityException.
+     */
+    @SuppressLint("MissingPermission")
+    private suspend fun openRecorder(generation: Long, report: DiagnosticSession?): AudioRecord? {
+        var attempt = 0
+        while (true) {
+            val opened = AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                AUDIO_SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                AUDIO_SAMPLE_RATE * 2 * 5
+            )
+            if (opened.state != AudioRecord.STATE_UNINITIALIZED) return opened
+            opened.release()
+
+            println("Failed to initialize AudioRecord, retrying")
+            report?.event(DiagnosticEvent.RECORDER_RETRY,
+                mapOf(DiagnosticMetric.ATTEMPT to attempt.toLong()))
+            if (!RecordingSessionPolicy.shouldRetryRecorderInitialization(attempt)) {
+                throw IllegalStateException("AudioRecord could not be initialized")
+            }
+            attempt++
+            delay(RECORDER_RETRY_MS)
+            if (generation != recognitionGeneration) return null
+        }
+    }
+
+    private suspend fun startRecording() {
         val report = diagnostics
         if (BuildConfig.DEBUG) Log.d("WaveformTiming", "recorder_requested t=${SystemClock.elapsedRealtime()}")
         if (isRecording) {
@@ -1093,28 +1156,7 @@ abstract class RecordingSession {
         canExpandSpace = true
 
         try {
-            recorder = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                AUDIO_SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                AUDIO_SAMPLE_RATE * 2 * 5
-            )
-
-            if(recorder!!.state == AudioRecord.STATE_UNINITIALIZED) {
-                recorder!!.release()
-                recorder = null
-
-                println("Failed to initialize AudioRecord, retrying")
-                report?.event(DiagnosticEvent.RECORDER_RETRY,
-                    mapOf(DiagnosticMetric.ATTEMPT to numTries.toLong()))
-
-                if(!RecordingSessionPolicy.shouldRetryRecorderInitialization(numTries)) {
-                    throw IllegalStateException("AudioRecord could not be initialized in 32 tries")
-                }
-
-                return startRecording(numTries + 1)
-            }
+            recorder = openRecorder(recognitionGeneration, report) ?: return
 
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -1149,58 +1191,70 @@ abstract class RecordingSession {
 
             recorderJob = lifecycleScope.launch {
                 withContext(Dispatchers.Default) {
-                    canExpandSpace = context.getSetting(ENABLE_30S_LIMIT) == false
-                    val backendType = effectiveRuntimeId().toSpeechBackendType()
-                    val shouldUseVad = context.getSetting(IS_VAD_ENABLED) &&
-                        (backendType != SpeechBackendType.Parakeet || context.getSetting(PARAKEET_USE_VAD))
-                    val endOfSpeechProfile = context.getSetting(END_OF_SPEECH_PROFILE).toEndOfSpeechProfile()
-                    liveBenchmarkSession?.configuration(mapOf(
-                        "vadEnabled" to shouldUseVad.toString(), "endOfSpeechProfile" to endOfSpeechProfile.toString(),
-                        "durationLimit" to if (canExpandSpace) "180 seconds for benchmark" else "30 seconds",
-                        "cleanup" to "disabled; ASR4ALL inseparable built-in processing disclosed",
-                        "language" to "en", "personalVocabulary" to "disabled"))
-
-                    var hasTalked = false
-                    var anyNoiseAtAll = false
-                    var isMicBlocked = false
-
-                    val vad = VadWebRTC(
-                        sampleRate = SampleRate.SAMPLE_RATE_16K,
-                        frameSize = FrameSize.FRAME_SIZE_480,
-                        mode = if (backendType == SpeechBackendType.Parakeet) Mode.AGGRESSIVE else Mode.VERY_AGGRESSIVE,
-                        speechDurationMs = 150,
-                        silenceDurationMs = 300
-                    )
-                    
-                    val vadSampleBuffer = ShortBuffer.allocate(480)
+                    var shouldUseVad = false
                     var numConsecutiveNonSpeech = 0
-                    var numConsecutiveSpeech = 0
-
-                    val samples = ShortArray(AUDIO_READ_SIZE)
-                    var firstRead = true
-                    var firstUpdate = true
-
-                    val capture = try {
-                        val store = context.audioHistory()
-                        store.purge(context.getSetting(AUDIO_HISTORY_RETENTION_HOURS))
-                        if (liveBenchmarkSession == null && !privateTarget && context.getSetting(AUDIO_HISTORY_ENABLED)) store.begin() else null
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (error: Exception) {
-                        backupFailed(10L, error)
-                        null
-                    }
-
+                    var vadToClose: VadWebRTC? = null
+                    var capture: AudioHistoryStore.Capture? = null
                     try {
+                        canExpandSpace = context.getSetting(ENABLE_30S_LIMIT) == false
+                        val backendType = effectiveRuntimeId().toSpeechBackendType()
+                        shouldUseVad = context.getSetting(IS_VAD_ENABLED) &&
+                            (backendType != SpeechBackendType.Parakeet || context.getSetting(PARAKEET_USE_VAD))
+                        val endOfSpeechProfile = context.getSetting(END_OF_SPEECH_PROFILE).toEndOfSpeechProfile()
+                        liveBenchmarkSession?.configuration(mapOf(
+                            "vadEnabled" to shouldUseVad.toString(), "endOfSpeechProfile" to endOfSpeechProfile.toString(),
+                            "durationLimit" to if (canExpandSpace) "180 seconds for benchmark" else "30 seconds",
+                            "cleanup" to "disabled; ASR4ALL inseparable built-in processing disclosed",
+                            "language" to "en", "personalVocabulary" to "disabled"))
+
+                        var hasTalked = false
+                        var anyNoiseAtAll = false
+                        var isMicBlocked = false
+
+                        val vad = VadWebRTC(
+                            sampleRate = SampleRate.SAMPLE_RATE_16K,
+                            frameSize = FrameSize.FRAME_SIZE_480,
+                            mode = if (backendType == SpeechBackendType.Parakeet) Mode.AGGRESSIVE else Mode.VERY_AGGRESSIVE,
+                            speechDurationMs = 150,
+                            silenceDurationMs = 300
+                        ).also { vadToClose = it }
+
+                        val vadSampleBuffer = ShortBuffer.allocate(480)
+                        var numConsecutiveSpeech = 0
+
+                        val samples = ShortArray(AUDIO_READ_SIZE)
+                        var firstRead = true
+                        var firstUpdate = true
+
+                        capture = try {
+                            val store = context.audioHistory()
+                            // Read before begin(): a cancelled read after it would leave the new recording open.
+                            val retentionHours = context.getSetting(AUDIO_HISTORY_RETENTION_HOURS)
+                            val created = if (liveBenchmarkSession == null && !privateTarget &&
+                                context.getSetting(AUDIO_HISTORY_ENABLED)) store.begin() else null
+                            try {
+                                store.purge(retentionHours)
+                            } catch (error: Exception) {
+                                report?.event(DiagnosticEvent.HISTORY_OPERATION_FAILED,
+                                    mapOf(DiagnosticMetric.OPERATION to 14L), error = error)
+                            }
+                            created
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            backupFailed(10L, error)
+                            null
+                        }
+
                         synchronized(this@RecordingSession) {
                             if (captureGeneration == recognitionGeneration) {
                                 backup = capture?.let { captureGeneration to it }
                                 backupId = capture?.let { captureGeneration to it.id }
                             }
                         }
-                        captureLoop@ while(stopReason == null && activeRecorder.recordingState == AudioRecord.RECORDSTATE_RECORDING){
+                        while(stopReason == null && activeRecorder.recordingState == AudioRecord.RECORDSTATE_RECORDING){
                             yield()
-                            val nRead = readRecorder(activeRecorder, samples, AudioRecord.READ_BLOCKING)
+                            val nRead = readRecorder(activeRecorder, samples)
 
                             if(nRead <= 0) {
                                 if (nRead == 0) evidence.zeroReads++ else evidence.failedReads++
@@ -1324,39 +1378,9 @@ abstract class RecordingSession {
                                     updateWaveform(synchronized(this@RecordingSession) { waveform.snapshot() }, state)
                                 }
                             }
-
-                            // Skip ahead as much as possible, in case we are behind (taking more than
-                            // 100ms to process 100ms)
-                            while(stopReason == null){
-                                yield()
-                                val nRead2 = readRecorder(activeRecorder, samples, AudioRecord.READ_NON_BLOCKING)
-                                if(nRead2 > 0) {
-                                    when (appendSamples(samples, nRead2, captureGeneration)) {
-                                        AppendResult.Accepted -> Unit
-                                        AppendResult.SessionEnded -> break@captureLoop
-                                        AppendResult.DurationLimit -> {
-                                            yield()
-                                            withContext(Dispatchers.Main){
-                                                if(isRecording && captureGeneration == recognitionGeneration) {
-                                                    finishRecognizer()
-                                                }
-                                            }
-                                            break@captureLoop
-                                        }
-                                    }
-                                } else {
-                                    break
-                                }
-                            }
                         }
 
-                        withContext(Dispatchers.Main) {
-                            if (stopReason == null && captureGeneration == recognitionGeneration && isRecording) {
-                                stopReason = StopReason.CaptureFailed
-                                recordingInterrupted()
-                                finishRecognizer()
-                            }
-                        }
+                        finishAfterCaptureFailure(captureGeneration)
                         val reason = stopReason
                         if(reason != null && reason != StopReason.Cancel && reason != StopReason.CaptureFailed &&
                             activeRecorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
@@ -1369,9 +1393,11 @@ abstract class RecordingSession {
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: Exception) {
+                        // What was said so far is still transcribed.
                         report?.event(DiagnosticEvent.RECORDER_FAILED, error = error)
-                        throw error
+                        finishAfterCaptureFailure(captureGeneration)
                     } finally {
+                        runCatching { vadToClose?.close() }
                         runCatching {
                         report?.event(DiagnosticEvent.CAPTURE_SUMMARY, mapOf(
                             DiagnosticMetric.CAPTURED_SAMPLES to evidence.samples,
@@ -1420,6 +1446,15 @@ abstract class RecordingSession {
         }
     }
 
+    /** Capture ended without Stop, the silence limit or the duration limit. */
+    private suspend fun finishAfterCaptureFailure(captureGeneration: Long) = withContext(Dispatchers.Main) {
+        if (stopReason == null && captureGeneration == recognitionGeneration && isRecording) {
+            stopReason = StopReason.CaptureFailed
+            recordingInterrupted()
+            finishRecognizer()
+        }
+    }
+
     @Synchronized
     private fun appendSamples(samples: ShortArray, nRead: Int, captureGeneration: Long): AppendResult {
         if (!RecordingSessionPolicy.shouldAcceptSamples(stopReason, captureGeneration, recognitionGeneration)) {
@@ -1446,12 +1481,17 @@ abstract class RecordingSession {
         }
 
         val streamingChunk = if (streamingAudio.isEnabled()) FloatArray(nRead) else null
-        captureEvidence?.takeIf { it.first == captureGeneration }?.second?.let { it.samples += nRead }
+        val evidence = captureEvidence?.takeIf { it.first == captureGeneration }?.second
+        evidence?.let { it.samples += nRead }
         for(i in 0 until nRead) {
             // PCM16 is asymmetric: -32768 must remain within the recognizers' [-1, 1] range.
             val sample = samples[i].toFloat() / 32768f
             floatSamples.put(sample)
             streamingChunk?.set(i, sample)
+            if (BuildConfig.DEBUG && evidence != null) {
+                evidence.sumSquares += sample * sample
+                evidence.peak = maxOf(evidence.peak, kotlin.math.abs(sample))
+            }
         }
         streamingChunk?.let(streamingAudio::acceptAudio)
         waveform.append(samples, nRead)
@@ -1460,60 +1500,83 @@ abstract class RecordingSession {
     }
 
     /**
-     * Live text at pauses (issue #52, idea 2): while recording with an offline Parakeet model,
-     * decodes each piece that ends at a pause and shows the text so far. The pieces are stored like
-     * the parts before an SK | EN switch, so after Stop only the audio after the last piece is decoded.
+     * Live text at pauses (issue #52, idea 2): while recording with an offline Parakeet model, decodes
+     * the open group again at each pause and shows the text so far. After Stop only the open group is
+     * left to decode.
      */
     private fun startLiveTextAtPauses(generation: Long) {
         if (liveBenchmarkSession != null) return
         val job = lifecycleScope.launch(Dispatchers.Default) {
             if (!context.getSetting(LIVE_TEXT_AT_PAUSES)) return@launch
-            val report = diagnostics
+            // After a failed decode, wait for more audio each time instead of trying again at every poll.
+            var failedGroup: Pair<SpeechBackend, Int>? = null
+            var retryAt = 0
+            var retryAfter = PauseChunker.MIN_CHUNK_SAMPLES
             while (generation == recognitionGeneration && stopReason == null && isActive) {
                 delay(LIVE_TEXT_POLL_MS)
                 if (sessionSelection?.runtimeId !in PauseChunker.OFFLINE_PARAKEET_RUNTIMES) continue
                 // Read before the backend: a tap in between then tags the piece with the old language.
                 val language = routingLanguage
                 // Null while the model loads or an SK | EN switch reloads it.
-                val pieceBackend = backendForGeneration(generation) ?: continue
-                val (start, end) = synchronized(this@RecordingSession) { segmentStart to capturedSampleCount() }
-                if (end - start < PauseChunker.MIN_CHUNK_SAMPLES) continue
+                val groupBackend = backendForGeneration(generation) ?: continue
+                val (start, open, end) = synchronized(this@RecordingSession) {
+                    Triple(segmentStart, openGroup, capturedSampleCount())
+                }
+                if (failedGroup == groupBackend to start && end < retryAt) continue
+                val searchStart = open?.end ?: start
+                if (end - searchStart < PauseChunker.MIN_CHUNK_SAMPLES) continue
                 // Only the newest audio is searched for a pause, so a long quiet stretch with no cut
                 // does not make each poll copy and scan the whole recording.
-                val windowStart = maxOf(start, end - LIVE_TEXT_ANALYSIS_SAMPLES)
+                val windowStart = maxOf(searchStart, end - LIVE_TEXT_ANALYSIS_SAMPLES)
                 val cut = PauseChunker.findCut(copyCapturedSamples(windowStart, end), windowStart, end) ?: continue
                 // Stop may have come during the search; do not start a new decode it would wait for.
                 if (!isActive || stopReason != null || generation != recognitionGeneration) break
-                val piece = copyCapturedSamples(start, cut)
-                // Not cancelled by Stop: the decoded piece is kept and Stop waits for it.
-                val shown = withContext(NonCancellable) {
-                    val text = try {
-                        pieceBackend.transcribe(piece)
-                    } catch (error: Throwable) {
-                        // The audio stays for the next piece or the final decode, so nothing is lost.
-                        if (error !is Exception && error !is OutOfMemoryError) throw error
-                        Log.e("AudioRecognizer", "Live text decode failed (${DiagnosticFailure.from(error).kind})")
-                        return@withContext null
-                    }
-                    synchronized(this@RecordingSession) {
-                        // An SK | EN switch takes the engine and decodes from segmentStart itself.
-                        if (generation != recognitionGeneration || segmentStart != start ||
-                            backendForGeneration(generation) !== pieceBackend) return@synchronized null
-                        decodedSegments += DecodedSegment(text, language)
-                        segmentStart = cut
-                        SwitchSegments.join(decodedSegments.map { it.text })
-                    }
-                } ?: continue
-                report?.partial(shown.length)
-                withContext(Dispatchers.Main) {
-                    // Rebuilt here: an edit may have frozen segments since this piece was decoded.
-                    if (generation == recognitionGeneration) deliverLiveText()
+                // Not cancelled by Stop: the decoded text is kept and Stop waits for it.
+                val decoded = withContext(NonCancellable) {
+                    decodeOpenGroup(generation, groupBackend, language, start, open, cut)
                 }
+                if (!decoded) {
+                    retryAfter = if (failedGroup == groupBackend to start) retryAfter * 2 else PauseChunker.MIN_CHUNK_SAMPLES
+                    failedGroup = groupBackend to start
+                    retryAt = end + retryAfter
+                } else failedGroup = null
             }
         }
         synchronized(this) {
             if (generation == recognitionGeneration) liveTextJob = job else job.cancel()
         }
+    }
+
+    /**
+     * Decodes the audio from [start] until [cut] as one group and shows it in place of [open]. A full
+     * group is closed first at its longest pause, and the audio after that starts the next one.
+     * False when the model fails: the audio stays for the next pause or the final decode.
+     */
+    private suspend fun decodeOpenGroup(
+        generation: Long, groupBackend: SpeechBackend, language: String?, start: Int, open: OpenGroup?, cut: Int
+    ): Boolean {
+        val group = decodeLiveTextGroup(start, open?.end ?: start, open?.segment?.text.orEmpty(), open?.cuts.orEmpty(), cut,
+            pauseFrames = { pause ->
+                val from = maxOf(0, pause - PauseChunker.MAX_CHUNK_SAMPLES)
+                PauseChunker.pauseFrames(copyCapturedSamples(from, minOf(capturedSampleCount(), pause + 5 * AUDIO_SAMPLE_RATE)),
+                    pause - from)
+            },
+            // The final decode covers this audio, so Stop need not wait for a second one here.
+            transcribe = { from, to -> if (stopReason != null) null else transcribeOrNull(groupBackend, from, to) }
+        ) ?: return false
+        withContext(Dispatchers.Main) {
+            synchronized(this@RecordingSession) {
+                // An edit moved the start, or an SK | EN switch took the engine and decodes from the start itself.
+                if (generation != recognitionGeneration || segmentStart != start ||
+                    backendForGeneration(generation) !== groupBackend) return@withContext
+                val groupLanguage = SwitchSegments.cleanupLanguage(listOf(open?.segment?.language), language)
+                group.closedText?.let { decodedSegments += DecodedSegment(it, groupLanguage) }
+                segmentStart = group.start
+                openGroup = OpenGroup(DecodedSegment(group.text, groupLanguage), cut, group.cuts)
+            }
+            deliverLiveText()
+        }
+        return true
     }
 
     private fun startStreaming(backend: StreamingSpeechBackend) {
@@ -1584,7 +1647,7 @@ abstract class RecordingSession {
         repeat(silenceSamples) {
             floatSamples.put(0.0f)
         }
-        (backend as? StreamingSpeechBackend)?.acceptAudio(FloatArray(silenceSamples))
+        streamingAudio.acceptAudio(FloatArray(silenceSamples))
     }
 
     private suspend fun runModel() {
@@ -1614,15 +1677,13 @@ abstract class RecordingSession {
             }
         } finally {
             withContext(NonCancellable) {
-                try {
-                    releaseParakeetLease(runGeneration, keepWarm = false)
-                } finally {
-                    val capture = synchronized(this@RecordingSession) {
-                        backup?.takeIf { it.first == runGeneration }?.second
-                    }
-                    withContext(Dispatchers.IO) { runCatching { capture?.close() } }
-                    releaseModelSession(runGeneration)
+                // The text may already be delivered; a failure here has nothing left to report.
+                runCatching { releaseParakeetLease(runGeneration) }
+                val capture = synchronized(this@RecordingSession) {
+                    backup?.takeIf { it.first == runGeneration }?.second
                 }
+                withContext(Dispatchers.IO) { runCatching { capture?.close() } }
+                releaseModelSession(runGeneration)
             }
         }
     }
@@ -1641,92 +1702,48 @@ abstract class RecordingSession {
             throw CancellationException("Recognition ended before the model became ready")
         }
 
-        var runBackend = backendForGeneration(runGeneration)
-        if(runBackend == null) {
-            if (runGeneration != recognitionGeneration) {
-                throw CancellationException("Recognition was reset before the model became ready")
-            }
-            println("Model was null by the time runModel was called...")
-            loadModel()
-            val retryLoadJob = synchronized(this) { loadModelJob }
-            retryLoadJob?.join()
-            runBackend = backendForGeneration(runGeneration)
-        }
-        runBackend ?: throw IllegalStateException("Model did not load for this recognition")
+        val runBackend = backendForGeneration(runGeneration)
+            ?: throw IllegalStateException("Model did not load for this recognition")
 
         val finalStopReason = stopReason
         val backendType = effectiveRuntimeId().toSpeechBackendType()
         // Whisper keeps its forced language first; for other models the SK | EN choice wins over the old picker.
         // Parts spoken before an SK | EN switch were already transcribed by the model active then.
-        val (earlierSegments, finalStart) = synchronized(this) { decodedSegments.toList() to segmentStart }
+        val earlierSegments = synchronized(this) { decodedSegments + listOfNotNull(openGroup?.segment) }
         val routedLanguage = if (earlierSegments.isEmpty()) routingLanguage
             else SwitchSegments.cleanupLanguage(earlierSegments.map { it.language }, routingLanguage)
         val cleanupLanguage = if (backendType == SpeechBackendType.WhisperGGML) forcedLanguage ?: routedLanguage
             else routedLanguage ?: forcedLanguage
-        val vadEnabled = context.getSetting(IS_VAD_ENABLED) &&
-            (backendType != SpeechBackendType.Parakeet || context.getSetting(PARAKEET_USE_VAD))
         val sampleCount = capturedSampleCount()
-        // Pieces already decoded at pauses (or before an SK | EN switch). Emptied when the whole
-        // recording is transcribed again below, so its text replaces them.
-        var pieces = earlierSegments
-        // Only when one model decoded every piece (no SK | EN switch) and no edit can freeze pieces.
+        // Only when one model decoded everything so far (no SK | EN switch) and no edit can make text permanent.
         val wholeRecording = earlierSegments.isNotEmpty() && runBackend !is StreamingSpeechBackend &&
             !dictationEditing && liveBenchmarkSession == null &&
             earlierSegments.all { it.language == routingLanguage } &&
             context.getSetting(RETRANSCRIBE_WHOLE_RECORDING)
         val finalizeRecording: suspend () -> String = if (earlierSegments.isEmpty() || runBackend is StreamingSpeechBackend) {
-            runBackend.prepareRecordingFinalization(floatSamples)
+            val finalize = runBackend.prepareRecordingFinalization(floatSamples)
+            suspend { SwitchSegments.join(earlierSegments.map { it.text } + finalize()) }
         } else {
-            val rest = copyCapturedSamples(finalStart, sampleCount)
-            val decodeRest: suspend () -> String = decode@{
-                if (wholeRecording) {
-                    try {
-                        val text = runBackend.transcribe(copyCapturedSamples(0, sampleCount))
-                        // Blank whole-recording text would drop the pieces; keep them instead.
-                        if (text.isNotBlank()) {
-                            pieces = emptyList()
-                            return@decode text
-                        }
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (error: Throwable) {
-                        // A long recording can be too big in one piece; the pieces are still valid.
-                        if (error !is Exception && error !is OutOfMemoryError) throw error
-                        Log.e("AudioRecognizer", "Whole-recording decode failed (${DiagnosticFailure.from(error).kind})")
-                    }
-                }
-                // Everything spoken is already shown as live text: deliver it without decoding silence.
-                if (rest.isEmpty() || remainingAudioIsSilent()) "" else runBackend.transcribe(rest)
-            }
-            decodeRest
+            suspend { decodeAfterLiveText(runGeneration, runBackend, sampleCount, wholeRecording) }
         }
         if (BuildConfig.DEBUG) {
-            var sumSquares = 0.0
-            var peak = 0.0f
-            for (index in 0 until sampleCount) {
-                val sample = floatSamples[index]
-                val abs = kotlin.math.abs(sample)
-                if (abs > peak) peak = abs
-                sumSquares += (sample * sample).toDouble()
-            }
-            val rms = if (sampleCount > 0) sqrt(sumSquares / sampleCount).toFloat() else 0.0f
+            val evidence = captureEvidence?.takeIf { it.first == runGeneration }?.second
+            val rms = sqrt((evidence?.sumSquares ?: 0.0) / maxOf(sampleCount, 1))
             Log.d(
                 "AudioRecognizer",
-                "capture samples=$sampleCount durationSec=${"%.2f".format(sampleCount.toFloat() / AUDIO_SAMPLE_RATE)} rms=${"%.5f".format(rms)} peak=${"%.5f".format(peak)} stopReason=$finalStopReason backend=$backendType vadEnabled=$vadEnabled"
+                "capture samples=$sampleCount durationSec=${"%.2f".format(sampleCount.toFloat() / AUDIO_SAMPLE_RATE)} rms=${"%.5f".format(rms)} peak=${"%.5f".format(evidence?.peak ?: 0f)} stopReason=$finalStopReason backend=$backendType"
             )
         }
 
         yield()
         var validEmpty = false
         var transcriptCapture: S1MiniTranscriptCapture? = null
-        val editing = dictationEditing
-        var finalTail = ""
+        var rawText = ""
         val text = run {
             val recognitionStarted = SystemClock.elapsedRealtime()
             report?.event(DiagnosticEvent.RECOGNITION_STARTED,
                 mapOf(DiagnosticMetric.AUDIO_MS to sampleCount.toLong() * 1000 / AUDIO_SAMPLE_RATE))
-            finalTail = finalizeRecording()
-            val rawText = SwitchSegments.join(pieces.map { it.text } + finalTail)
+            rawText = finalizeRecording()
             liveBenchmarkSession?.raw(rawText)
             if (liveBenchmarkSession != null) return@run rawText
             report?.event(DiagnosticEvent.RECOGNITION_FINISHED, mapOf(
@@ -1736,10 +1753,19 @@ abstract class RecordingSession {
             saveBackupTranscript(savedAudioId, rawText)
             // Cleanup would rewrite the whole utterance, but text before an edit is already final.
             // Delivery below drops the frozen segments.
-            if (editing) return@run rawText
-            val finalized = TranscriptFinalizer.clean(context, rawText, backendType,
-                runBackend.detectedLanguage, cleanupLanguage, personalVocabulary, report,
-                onCleaning = { withContext(Dispatchers.Main) { cleaning() } })
+            if (dictationEditing || editedWhileDictating) return@run PersonalVocabulary.apply(rawText, personalVocabulary)
+            val finalized = try {
+                TranscriptFinalizer.clean(context, rawText, backendType,
+                    runBackend.detectedLanguage, cleanupLanguage, personalVocabulary, report,
+                    onCleaning = { withContext(Dispatchers.Main) { cleaning() } })
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                if (error !is Exception && error !is OutOfMemoryError) throw error
+                // Text without cleanup is better than none.
+                report?.event(DiagnosticEvent.CLEANUP_FINISHED, mapOf(DiagnosticMetric.APPLIED to 0L), error = error)
+                FinalTranscript(PersonalVocabulary.apply(rawText, personalVocabulary), validEmpty = false)
+            }
             validEmpty = finalized.validEmpty
             // Transcript-inclusive capture is history too; a private field keeps none.
             transcriptCapture = finalized.capture.takeIf { !privateTarget }
@@ -1750,12 +1776,7 @@ abstract class RecordingSession {
             throw CancellationException("Recognition was reset while decoding")
         }
 
-        saveBackupTranscript(savedAudioId, text)
-
-        val keepWarmEnabled = context.getSetting(PARAKEET_KEEP_WARM)
-        val timeoutMs = context.getSetting(PARAKEET_KEEP_WARM_TIMEOUT_MS)
-        modelLifecycle.release(runBackend, lifecycleScope, keepWarmEnabled, timeoutMs)
-        synchronized(this) {
+        if (releaseKeepingWarm(runBackend)) synchronized(this) {
             if (parakeetLease?.generation == runGeneration) parakeetLease = null
         }
         clearBackend(runGeneration, runBackend)
@@ -1765,11 +1786,11 @@ abstract class RecordingSession {
             withContext(Dispatchers.Main) {
                 if (runGeneration != recognitionGeneration) return@withContext
                 runBackend.detectedLanguage?.let(::languageDetected)
-                // Read now: the user may still edit during decoding, which freezes more segments.
-                val (deliverText, edited) = if (!editing) text to false else synchronized(this@RecordingSession) {
-                    PersonalVocabulary.apply(SwitchSegments.join(
-                        earlierSegments.drop(frozenSegments).map { it.text } + finalTail), personalVocabulary) to
-                        editedWhileDictating
+                // Read now: the user may still edit during cleanup, which freezes more segments.
+                val (deliverText, edited) = synchronized(this@RecordingSession) {
+                    (if (editedWhileDictating && decodedSegments.isNotEmpty()) PersonalVocabulary.apply(
+                        SwitchSegments.join(decodedSegments.drop(frozenSegments).map { it.text }), personalVocabulary)
+                    else text) to editedWhileDictating
                 }
                 // After an edit, an empty rest just ends the dictation.
                 if (deliverText.isBlank() && !validEmpty && !edited) {
@@ -1785,14 +1806,13 @@ abstract class RecordingSession {
             }
         } finally {
             // A successful IME commit may synchronously reset/cancel this coroutine.
-            val captureToSave = transcriptCapture
-            if (delivery != S1MiniTranscriptDelivery.Canceled && captureToSave != null) {
-                withContext(NonCancellable) {
-                    withContext(Dispatchers.IO) {
-                        runCatching {
-                            if (context.getSetting(S1_MINI_TRANSCRIPT_DIAGNOSTICS)) {
-                                S1MiniDiagnostics.recordTranscript(context, captureToSave.withDelivery(delivery))
-                            }
+            withContext(NonCancellable) {
+                withContext(Dispatchers.IO) {
+                    if (text != rawText) saveBackupTranscript(savedAudioId, text)
+                    val captureToSave = transcriptCapture
+                    if (delivery != S1MiniTranscriptDelivery.Canceled && captureToSave != null) runCatching {
+                        if (context.getSetting(S1_MINI_TRANSCRIPT_DIAGNOSTICS)) {
+                            S1MiniDiagnostics.recordTranscript(context, captureToSave.withDelivery(delivery))
                         }
                     }
                 }
@@ -1800,25 +1820,89 @@ abstract class RecordingSession {
         }
     }
 
+    /**
+     * After Stop with live text: decodes what is not final yet and returns the whole text. The result
+     * is stored and shown like live text, so an edit before delivery can still make it permanent.
+     */
+    private suspend fun decodeAfterLiveText(
+        generation: Long, finalBackend: SpeechBackend, sampleCount: Int, wholeRecording: Boolean
+    ): String {
+        while (true) {
+            val (start, open, frozen) = synchronized(this) { Triple(segmentStart, openGroup, frozenSegments) }
+            // Blank whole-recording text would drop the text so far.
+            val whole = if (wholeRecording && frozen == 0) {
+                transcribeOrNull(finalBackend, 0, sampleCount)?.takeIf { it.isNotBlank() }
+            } else null
+            val text = whole ?: decodeOpenAudio(finalBackend, start, open, sampleCount)
+            val stored = withContext(Dispatchers.Main) {
+                synchronized(this@RecordingSession) {
+                    if (generation != recognitionGeneration) throw CancellationException("Recognition was reset while decoding")
+                    // An edit made earlier text permanent meanwhile: decode only the audio after it.
+                    if (segmentStart != start || (whole != null && frozenSegments > 0)) return@withContext false
+                    decodedSegments = (if (whole != null) emptyList() else decodedSegments) + DecodedSegment(text, routingLanguage)
+                    segmentStart = sampleCount
+                    openGroup = null
+                }
+                val shown = shownText
+                if (shown != null) {
+                    deliverLiveText()
+                    // Not accepted: an edit must not go back to the older text and lose this one.
+                    if (shownText === shown) shownText = null
+                }
+                segmentStart == sampleCount
+            }
+            if (stored) return synchronized(this) { SwitchSegments.join(decodedSegments.map { it.text }) }
+        }
+    }
+
+    private suspend fun decodeOpenAudio(
+        finalBackend: SpeechBackend, start: Int, open: OpenGroup?, sampleCount: Int
+    ): String {
+        // Everything spoken is already live text: deliver it without decoding silence.
+        if (start == sampleCount || remainingAudioIsSilent()) return open?.segment?.text.orEmpty()
+        if (open == null) return finalBackend.transcribe(copyCapturedSamples(start, sampleCount))
+        return transcribeOrNull(finalBackend, start, sampleCount)?.takeIf { it.isNotBlank() }
+            ?: SwitchSegments.join(listOf(open.segment.text,
+                finalBackend.transcribe(copyCapturedSamples(open.end, sampleCount))))
+    }
+
+    /**
+     * Releases a working engine as the "keep in memory" settings say. False when that failed: an error
+     * here must not cost the user finished text.
+     */
+    private suspend fun releaseKeepingWarm(released: SpeechBackend, forSwitch: Boolean = false): Boolean =
+        withContext(NonCancellable) {
+            try {
+                val (keepWarm, timeoutMs) = try {
+                    (context.getSetting(PARAKEET_KEEP_WARM) &&
+                        (!forSwitch || context.getSetting(PARAKEET_KEEP_TWO_WARM))) to
+                        context.getSetting(PARAKEET_KEEP_WARM_TIMEOUT_MS)
+                } catch (_: Exception) {
+                    false to 0L
+                }
+                modelLifecycle.release(released, keepWarm, timeoutMs)
+                true
+            } catch (error: Exception) {
+                Log.e("AudioRecognizer", "Releasing the model failed (${DiagnosticFailure.from(error).kind})")
+                false
+            }
+        }
+
     private suspend fun closeFailedBackend(generation: Long) {
         val backendToClose = backendForGeneration(generation)
-        if (!releaseParakeetLease(generation, keepWarm = false)) {
-            backendToClose?.let { modelLifecycle.release(it, lifecycleScope) }
+        if (!releaseParakeetLease(generation)) {
+            backendToClose?.let { modelLifecycle.release(it) }
         }
         clearBackend(generation, backendToClose)
     }
 
-    private suspend fun releaseParakeetLease(
-        generation: Long,
-        keepWarm: Boolean,
-        timeoutMs: Long = 0L
-    ): Boolean {
+    private suspend fun releaseParakeetLease(generation: Long): Boolean {
         val ownedLease = synchronized(this) {
             parakeetLease?.takeIf { it.generation == generation }?.also {
                 parakeetLease = null
             }
         } ?: return false
-        modelLifecycle.release(ownedLease.lease, lifecycleScope, keepWarm, timeoutMs)
+        modelLifecycle.release(ownedLease.lease)
         return true
     }
 
@@ -1861,5 +1945,3 @@ abstract class RecordingSession {
         }
     }
 }
-
-abstract class AudioRecognizer : RecordingSession()

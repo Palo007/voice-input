@@ -16,7 +16,6 @@ class PhononModelTest {
     @Test fun optionalModelUsesSharedSelectionAndPresentation() {
         val model = PhononModel.model
         assertEquals(SpeechBackendType.Phonon, model.runtimeId.toSpeechBackendType())
-        assertEquals("orukeet", RecognitionModelCatalog.defaultModel.runtimeId)
         assertEquals(listOf(model), RecognitionModelCatalog.cards.single { it.id == "phonon-2" }.models)
         val lifecycle = RecognitionModelLifecycle(RecognitionModelStore(temporaryFolder.root))
         val selection = lifecycle.selectionFor(model)

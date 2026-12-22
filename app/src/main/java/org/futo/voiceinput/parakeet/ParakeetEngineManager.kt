@@ -1,17 +1,19 @@
 package org.futo.voiceinput.parakeet
 
 import android.content.Context
-import androidx.lifecycle.LifecycleCoroutineScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.futo.voiceinput.backend.SpeechBackend
+import org.futo.voiceinput.recognition.loadOrCloseOnFailure
 import org.futo.voiceinput.settings.PARAKEET_KEEP_TWO_WARM
 import org.futo.voiceinput.settings.PARAKEET_KEEP_WARM
 import org.futo.voiceinput.settings.getSetting
@@ -26,14 +28,23 @@ internal class ParakeetEngineLease(
 }
 
 /** Runtime ids whose engine is kept loaded between recordings. One at a time, or two with PARAKEET_KEEP_TWO_WARM. */
-internal val WARM_PARAKEET_RUNTIMES = setOf("parakeet", "parakeet_ultra", "parakeet_sk")
+internal val WARM_PARAKEET_RUNTIMES = OFFLINE_PARAKEET_BACKENDS.keys - "orukeet"
 
-private fun warmParakeetBackend(runtimeId: String): ParakeetBackend = when (runtimeId) {
-    "parakeet" -> ParakeetBackend()
-    "parakeet_ultra" -> parakeetUltraBackend()
-    "parakeet_sk" -> parakeetSlovakBackend()
-    else -> throw IllegalArgumentException("$runtimeId is not a warm Parakeet runtime")
-}
+/** What the engine manager needs from Android, so that its tests run without a Context. */
+internal class ParakeetEngineHost(
+    /** How many engines may be loaded at once. */
+    val capacity: Int,
+    val create: (runtimeId: String) -> ParakeetBackend,
+    val load: suspend ParakeetBackend.() -> Unit,
+    val configure: suspend ParakeetBackend.() -> Unit
+)
+
+private suspend fun Context.parakeetEngineHost() = ParakeetEngineHost(
+    capacity = if (getSetting(PARAKEET_KEEP_WARM) && getSetting(PARAKEET_KEEP_TWO_WARM)) 2 else 1,
+    create = { OFFLINE_PARAKEET_BACKENDS.getValue(it)() },
+    load = { load(applicationContext) },
+    configure = { configure(applicationContext) }
+)
 
 /** One loaded engine. Guarded by [ParakeetEngineManager]'s mutex. */
 private class WarmEngine(val runtimeId: String, val backend: ParakeetBackend) {
@@ -48,8 +59,8 @@ object ParakeetEngineManager {
     private val engines = mutableListOf<WarmEngine>()
     /** Read without the lock by [isWarm] and [warmRuntimeIds]; replaced under the lock. */
     @Volatile private var engineSnapshot: List<String> = emptyList()
-    /** Background preloads in progress; they load outside the lock so releases are not delayed. */
-    private val preloading = mutableMapOf<String, CompletableDeferred<Unit>>()
+    /** The background preload in progress; it loads outside the lock so releases are not delayed. */
+    private var preloading: CompletableDeferred<Unit>? = null
     private var nextLeaseId = 0L
     /**
      * Unload timers outlive the screen or keyboard that started them, so an engine is never left
@@ -59,39 +70,32 @@ object ParakeetEngineManager {
 
     private fun publishLocked() { engineSnapshot = engines.map { it.runtimeId } }
 
-    /** Waits until no preload runs, without holding the lock while waiting. */
-    private suspend fun awaitPreloads() {
+    internal suspend fun acquire(context: Context, runtimeId: String): ParakeetEngineLease =
+        acquire(context.parakeetEngineHost(), runtimeId)
+
+    internal suspend fun acquire(host: ParakeetEngineHost, runtimeId: String): ParakeetEngineLease {
         while (true) {
-            val pending = mutex.withLock { preloading.values.toList() }
-            if (pending.isEmpty()) return
-            pending.forEach { it.await() }
-        }
-    }
-
-    private suspend fun capacity(context: Context): Int =
-        if (context.getSetting(PARAKEET_KEEP_WARM) && context.getSetting(PARAKEET_KEEP_TWO_WARM)) 2 else 1
-
-    internal suspend fun acquire(context: Context, runtimeId: String = "parakeet"): ParakeetEngineLease {
-        val capacity = capacity(context)
-        // A preload of this or another runtime would otherwise load a third engine next to this one.
-        awaitPreloads()
-        return mutex.withLock {
-            val startedAt = System.nanoTime()
-            val existing = engines.firstOrNull { it.runtimeId == runtimeId }
-            // Make room first: a second 0.6B engine only loads when two are allowed.
-            evictLocked(keep = existing, maxOthers = capacity - 1)
-            if (existing != null) {
-                existing.unloadJob?.cancel()
-                existing.unloadJob = null
-                existing.backend.configure(context)
-                existing.backend.logEngineAcquired(warm = true, elapsedMs = (System.nanoTime() - startedAt) / 1_000_000)
-                return@withLock newLease(existing)
+            val pending = mutex.withLock {
+                val startedAt = System.nanoTime()
+                val existing = engines.firstOrNull { it.runtimeId == runtimeId }
+                // Loading now would put a third engine next to the one being preloaded.
+                if (existing == null) preloading?.let { return@withLock it }
+                // Make room first: a second 0.6B engine only loads when two are allowed.
+                evictLocked(keep = existing, maxOthers = host.capacity - 1)
+                if (existing != null) {
+                    host.configure(existing.backend)
+                    // Nothing suspends from here on, so a cancelled caller cannot leave the engine without its timer.
+                    existing.unloadJob?.cancel()
+                    existing.unloadJob = null
+                    existing.backend.logEngineAcquired(warm = true, elapsedMs = (System.nanoTime() - startedAt) / 1_000_000)
+                    return newLease(existing)
+                }
+                val loaded = host.create(runtimeId)
+                loaded.loadOrCloseOnFailure { host.load(loaded) }
+                loaded.logEngineAcquired(warm = false, elapsedMs = (System.nanoTime() - startedAt) / 1_000_000)
+                return newLease(WarmEngine(runtimeId, loaded).also { engines += it; publishLocked() })
             }
-            val loaded = warmParakeetBackend(runtimeId).also {
-                it.load(context.applicationContext)
-                it.logEngineAcquired(warm = false, elapsedMs = (System.nanoTime() - startedAt) / 1_000_000)
-            }
-            newLease(WarmEngine(runtimeId, loaded).also { engines += it; publishLocked() })
+            pending.await()
         }
     }
 
@@ -100,29 +104,31 @@ object ParakeetEngineManager {
      * two engines are allowed, the runtime is not loaded yet, and loading it would close no engine in use.
      * The engine unloads after [timeoutMs] unless a recording acquires it first.
      */
-    internal suspend fun preload(
-        context: Context,
-        runtimeId: String,
-        timeoutMs: Long
-    ) {
-        if (runtimeId !in WARM_PARAKEET_RUNTIMES || capacity(context) < 2) return
+    internal suspend fun preload(context: Context, runtimeId: String, timeoutMs: Long) =
+        preload(context.parakeetEngineHost(), runtimeId, timeoutMs)
+
+    internal suspend fun preload(host: ParakeetEngineHost, runtimeId: String, timeoutMs: Long) {
+        if (runtimeId !in WARM_PARAKEET_RUNTIMES || host.capacity < 2) return
         val done = CompletableDeferred<Unit>()
         mutex.withLock {
-            if (engines.any { it.runtimeId == runtimeId } || preloading.isNotEmpty()) return
+            if (engines.any { it.runtimeId == runtimeId } || preloading != null) return
             if (engines.size >= 2 && engines.all { it.leaseIds.isNotEmpty() }) return
-            preloading[runtimeId] = done
+            evictLocked(keep = null, maxOthers = 1)
+            preloading = done
         }
         try {
             // Loads outside the lock: a recording's Stop releases its engine meanwhile without waiting.
-            val loaded = warmParakeetBackend(runtimeId).also { it.load(context.applicationContext) }
-            mutex.withLock {
-                evictLocked(keep = null, maxOthers = 1)
-                val engine = WarmEngine(runtimeId, loaded).also { engines += it }
-                publishLocked()
-                scheduleUnloadLocked(engine, timeoutMs)
+            val loaded = host.create(runtimeId)
+            loaded.loadOrCloseOnFailure {
+                host.load(loaded)
+                mutex.withLock {
+                    val engine = WarmEngine(runtimeId, loaded).also { engines += it }
+                    publishLocked()
+                    scheduleUnloadLocked(engine, timeoutMs)
+                }
             }
         } finally {
-            mutex.withLock { preloading.remove(runtimeId) }
+            withContext(NonCancellable) { mutex.withLock { preloading = null } }
             done.complete(Unit)
         }
     }
@@ -146,7 +152,6 @@ object ParakeetEngineManager {
 
     internal suspend fun release(
         lease: ParakeetEngineLease,
-        scope: LifecycleCoroutineScope,
         keepWarm: Boolean,
         timeoutMs: Long = 0L
     ) = mutex.withLock {
@@ -171,9 +176,16 @@ object ParakeetEngineManager {
         }
     }
 
-    /** Closes the warm engines. With [runtimeId], only that runtime's engine. */
-    suspend fun forceClose(runtimeId: String? = null) = mutex.withLock {
-        engines.filter { runtimeId == null || it.runtimeId == runtimeId }.forEach { closeLocked(it) }
+    /** Closes the warm engines, also one that is still being preloaded. With [runtimeId], only that runtime's engine. */
+    suspend fun forceClose(runtimeId: String? = null) {
+        while (true) {
+            val pending = mutex.withLock {
+                preloading?.let { return@withLock it }
+                engines.filter { runtimeId == null || it.runtimeId == runtimeId }.forEach { closeLocked(it) }
+                return
+            }
+            pending.await()
+        }
     }
 
     private suspend fun closeLocked(engine: WarmEngine) {
@@ -190,17 +202,13 @@ object ParakeetEngineManager {
     internal fun warmRuntimeIds(): List<String> = engineSnapshot
 }
 
-internal suspend fun acquireParakeetRuntime(context: Context, runtimeId: String = "parakeet"): SpeechBackend =
-    ParakeetEngineManager.acquire(context, runtimeId)
-
 internal suspend fun releaseParakeetRuntime(
     backend: SpeechBackend,
-    scope: LifecycleCoroutineScope,
     keepWarm: Boolean,
     timeoutMs: Long
 ): Boolean {
     val lease = backend as? ParakeetEngineLease ?: return false
-    ParakeetEngineManager.release(lease, scope, keepWarm, timeoutMs)
+    ParakeetEngineManager.release(lease, keepWarm, timeoutMs)
     return true
 }
 

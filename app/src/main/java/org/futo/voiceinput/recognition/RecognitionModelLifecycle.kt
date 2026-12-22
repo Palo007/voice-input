@@ -1,11 +1,15 @@
 package org.futo.voiceinput.recognition
 
 import android.content.Context
-import androidx.lifecycle.LifecycleCoroutineScope
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -14,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import org.futo.voiceinput.WhisperGGMLBackend
+import org.futo.voiceinput.asr4all.Asr4allModels
 import org.futo.voiceinput.backend.SpeechBackend
 import org.futo.voiceinput.diagnostics.AppDiagnostics
 import org.futo.voiceinput.diagnostics.DiagnosticConfiguration
@@ -22,21 +27,20 @@ import org.futo.voiceinput.diagnostics.DiagnosticMetric
 import org.futo.voiceinput.ml.RunState
 import org.futo.voiceinput.parakeet.ParakeetEngineManager
 import org.futo.voiceinput.parakeet.WARM_PARAKEET_RUNTIMES
-import org.futo.voiceinput.parakeet.acquireParakeetRuntime
 import org.futo.voiceinput.parakeet.releaseParakeetArtifacts
 import org.futo.voiceinput.parakeet.releaseParakeetRuntime
 import org.futo.voiceinput.settings.ASR4ALL_VARIANT
 import org.futo.voiceinput.settings.NEMOTRON_PROFILE
 import org.futo.voiceinput.settings.SPEECH_BACKEND
 import org.futo.voiceinput.settings.SpeechBackendType
-import org.futo.voiceinput.settings.setSettingBlocking
+import org.futo.voiceinput.settings.dataStore
 import org.futo.voiceinput.settings.toSpeechBackendType
 import java.io.File
 
 data class RecognitionModelSelection(
     val runtimeId: String,
-    val nemotronVariantId: String? = null,
-    val asr4allVariantId: String? = null
+    /** Only for engines with variants (Nemotron, ASR4ALL). */
+    val variantId: String? = null
 )
 
 enum class RecognitionModelRepairReason { MISSING, INVALID_OR_INCOMPATIBLE }
@@ -44,10 +48,10 @@ enum class RecognitionModelRepairReason { MISSING, INVALID_OR_INCOMPATIBLE }
 data class RecognitionModelReadiness(
     val model: RecognitionModel,
     val isReady: Boolean,
-    val installedModel: RecognitionModel? = null,
-    val optionalUpgrade: RecognitionModel? = null,
     val repairReason: RecognitionModelRepairReason? = null
-)
+) {
+    val installedModel get() = model.takeIf { isReady }
+}
 
 data class RecognitionRuntimeCallbacks(
     val onStatusUpdate: (RunState) -> Unit,
@@ -62,37 +66,29 @@ class RecognitionModelLifecycle(
     private val models: List<RecognitionModel> = RecognitionModelCatalog.models,
     private val isBundled: (RecognitionModel) -> Boolean = { false }
 ) {
-    fun readiness(
-        selection: RecognitionModelSelection,
-        verifyHashes: Boolean = false
-    ): RecognitionModelReadiness? {
-        val variantId = when (selection.runtimeId) {
-            "nemotron" -> selection.nemotronVariantId
-            "asr4all" -> org.futo.voiceinput.asr4all.Asr4allModels.selected(selection.asr4allVariantId ?: "m").variantId
-            else -> null
-        }
+    fun readiness(selection: RecognitionModelSelection): RecognitionModelReadiness? {
+        val variantId = if (selection.runtimeId == "asr4all") Asr4allModels.selected(selection.variantId ?: "m").variantId
+            else selection.variantId
         val model = models.firstOrNull {
             it.runtimeId == selection.runtimeId && it.variantId == variantId
         } ?: return null
-        val installed = if (isBundled(model)) model else store.installedVersion(model, verifyHashes)
+        val ready = isReady(model)
         return RecognitionModelReadiness(
             model = model,
-            isReady = installed != null,
-            installedModel = installed,
-            optionalUpgrade = installed?.takeIf { it.version != model.version }?.let { model },
-            repairReason = if (installed != null) null else if (store.modelDirectory(model).exists())
+            isReady = ready,
+            repairReason = if (ready) null else if (store.modelDirectory(model).exists())
                 RecognitionModelRepairReason.INVALID_OR_INCOMPATIBLE else RecognitionModelRepairReason.MISSING
         )
     }
 
-    fun isReady(model: RecognitionModel, verifyHashes: Boolean = false): Boolean =
-        isBundled(model) || store.installedVersion(model, verifyHashes) != null
+    fun isReady(model: RecognitionModel): Boolean = isBundled(model) || store.isInstalled(model)
 
     fun isIncluded(model: RecognitionModel): Boolean = isBundled(model)
 
     fun downloadDirectory(model: RecognitionModel): File = store.stagingDirectory(model)
 
-    suspend fun acquireSession(model: RecognitionModel?): AutoCloseable = runtimeMutex.withLock {
+    /** Does not wait for a model that is loading or closing: the microphone starts after this. */
+    suspend fun acquireSession(model: RecognitionModel?): AutoCloseable = sessionMutex.withLock {
         check(!benchmarkOwned) { "Model comparison is running. Cancel it before dictation." }
         val token = Any()
         synchronized(activeSessions) { activeSessions[token] = model?.id ?: "whisper_ggml" }
@@ -107,11 +103,19 @@ class RecognitionModelLifecycle(
         !benchmarkOwned && runCatching { readiness(selection)?.isReady == true }.getOrDefault(false)
 
     suspend fun acquireBenchmark(): AutoCloseable = runtimeMutex.withLock {
-        check(!benchmarkOwned && activeRuntimes.isEmpty() && synchronized(activeSessions) { activeSessions.isEmpty() }) {
-            "Dictation or another comparison is active. Finish it before comparing models."
+        sessionMutex.withLock {
+            check(!benchmarkOwned && activeRuntimes.isEmpty() && synchronized(activeSessions) { activeSessions.isEmpty() }) {
+                "Dictation or another comparison is active. Finish it before comparing models."
+            }
+            benchmarkOwned = true
         }
-        ParakeetEngineManager.forceClose()
-        benchmarkOwned = true
+        // Owned first, so that no new preload starts while the engines close.
+        try { ParakeetEngineManager.forceClose()
+        } catch (failure: Throwable) {
+            benchmarkOwned = false
+            runtimeChanges.update { it + 1 }
+            throw failure
+        }
         AutoCloseable { benchmarkOwned = false; runtimeChanges.update { it + 1 } }
     }
 
@@ -126,13 +130,15 @@ class RecognitionModelLifecycle(
             while (true) {
                 val revision = runtimeChanges.value
                 val activated = runtimeMutex.withLock {
-                    currentCoroutineContext().ensureActive()
-                    if (benchmarkOwned || modelInUse(model)) false else {
-                        val wasInstalled = store.installedVersion(model) != null
-                        releaseRuntimeArtifacts(model)
-                        store.activateStaged(model)
-                        if (!wasInstalled) updateSelection(selectionFor(model))
-                        true
+                    sessionMutex.withLock {
+                        currentCoroutineContext().ensureActive()
+                        if (benchmarkOwned || modelInUse(model)) false else {
+                            val wasInstalled = store.isInstalled(model)
+                            releaseRuntimeArtifacts(model)
+                            store.activateStaged(model)
+                            if (!wasInstalled) updateSelection(selectionFor(model))
+                            true
+                        }
                     }
                 }
                 if (activated) break
@@ -159,9 +165,11 @@ class RecognitionModelLifecycle(
         check(!isBundled(model)) { "Included models cannot be deleted" }
         try {
             runtimeMutex.withLock {
-                check(!benchmarkOwned) { "Model comparison is running" }
-                check(!modelInUse(model)) { "Model is in use by dictation" }
-                store.delete(model, selectedModelId, ::releaseRuntimeArtifacts)
+                sessionMutex.withLock {
+                    check(!benchmarkOwned) { "Model comparison is running" }
+                    check(!modelInUse(model)) { "Model is in use by dictation" }
+                    withContext(Dispatchers.IO) { store.delete(model, selectedModelId, ::releaseRuntimeArtifacts) }
+                }
             }
         } catch (failure: Throwable) {
             recordOperationFailure(model, 2L, failure)
@@ -169,11 +177,11 @@ class RecognitionModelLifecycle(
         } finally { publishChange() }
     }
 
-    fun invalidateInstallation(model: RecognitionModel) {
-        try { store.invalidate(model)
-        } catch (failure: Throwable) {
+    /** A failed load alone does not mean broken files: Repair downloads everything again. */
+    private suspend fun invalidateIfDamaged(model: RecognitionModel) {
+        try { withContext(Dispatchers.IO) { store.invalidateIfDamaged(model) }
+        } catch (failure: Exception) {
             recordOperationFailure(model, 3L, failure)
-            throw failure
         } finally { publishChange() }
     }
 
@@ -195,15 +203,12 @@ class RecognitionModelLifecycle(
     suspend fun load(
         context: Context,
         selection: RecognitionModelSelection,
-        callbacks: RecognitionRuntimeCallbacks,
-        /** False for a per-recording language route, which must not change the saved model choice. */
-        persistSelection: Boolean = true
+        callbacks: RecognitionRuntimeCallbacks
     ): SpeechBackend = acquireRuntime(selection) {
-        if (persistSelection) context.updateRecognitionModelSelection(selection)
         val runtime = selection.runtimeId.toSpeechBackendType()
         val warm = runtime.id in WARM_PARAKEET_RUNTIMES
         val backend = when {
-            warm -> acquireParakeetRuntime(context, runtime.id)
+            warm -> ParakeetEngineManager.acquire(context, runtime.id)
             runtime == SpeechBackendType.WhisperGGML -> WhisperGGMLBackend(
                 callbacks.onStatusUpdate,
                 callbacks.onPartialDecode,
@@ -214,7 +219,7 @@ class RecognitionModelLifecycle(
         }
         if (!warm) {
             // Free the warm Parakeet engines before another model needs the memory.
-            ParakeetEngineManager.warmRuntimeIds().forEach { warmRuntime ->
+            WARM_PARAKEET_RUNTIMES.forEach { warmRuntime ->
                 if (models.none { it.runtimeId == warmRuntime && modelInUse(it) }) releaseParakeetArtifacts(warmRuntime)
             }
             backend.loadOrCloseOnFailure { load(context) }
@@ -233,7 +238,7 @@ class RecognitionModelLifecycle(
             load(readiness)
         } catch (failure: Exception) {
             if (!preserveInstallation && failure !is CancellationException) {
-                readiness?.installedModel?.let(::invalidateInstallation)
+                readiness?.installedModel?.takeUnless(isBundled)?.let { invalidateIfDamaged(it) }
             }
             throw failure
         }
@@ -241,26 +246,30 @@ class RecognitionModelLifecycle(
         backend
     }
 
-    internal suspend fun releaseRuntime(backend: SpeechBackend, close: suspend () -> Unit): Unit = runtimeMutex.withLock {
-        try {
-            close()
-            activeRuntimes.remove(backend)
-            Unit
-        } finally { runtimeChanges.update { it + 1 } }
+    /** Not cancellable: a closed backend that stayed in [activeRuntimes] would block its model for good. */
+    internal suspend fun releaseRuntime(backend: SpeechBackend, close: suspend () -> Unit): Unit = withContext(NonCancellable) {
+        runtimeMutex.withLock {
+            try {
+                close()
+                activeRuntimes.remove(backend)
+                Unit
+            } finally { runtimeChanges.update { it + 1 } }
+        }
     }
 
     suspend fun release(
         backend: SpeechBackend,
-        scope: LifecycleCoroutineScope,
         keepWarm: Boolean = false,
         timeoutMs: Long = 0L
     ) = releaseRuntime(backend) {
-        if (!releaseParakeetRuntime(backend, scope, keepWarm, timeoutMs)) backend.close()
+        if (!releaseParakeetRuntime(backend, keepWarm, timeoutMs)) backend.close()
     }
 
     companion object {
         @Volatile private var benchmarkOwned = false
         private val runtimeMutex = Mutex()
+        /** Guards the start of a session. Whoever needs both takes [runtimeMutex] first. */
+        private val sessionMutex = Mutex()
         private val activeRuntimes = mutableMapOf<SpeechBackend, String>()
         private val activeSessions = mutableMapOf<Any, String>()
         private val runtimeChanges = MutableStateFlow(0L)
@@ -270,7 +279,7 @@ class RecognitionModelLifecycle(
 
         fun create(rootDirectory: File, parakeetBundled: Boolean) = RecognitionModelLifecycle(
             store = RecognitionModelStore(rootDirectory),
-            isBundled = { it == org.futo.voiceinput.asr4all.Asr4allModels.bundled ||
+            isBundled = { it == Asr4allModels.bundled ||
                 (parakeetBundled && it.runtimeId == "parakeet") }
         )
     }
@@ -291,10 +300,26 @@ internal suspend fun SpeechBackend.loadOrCloseOnFailure(
     }
 }
 
+/** The setting with the chosen variant, for engines that have variants. */
+private fun variantSetting(runtimeId: String) = when (runtimeId.toSpeechBackendType()) {
+    SpeechBackendType.Nemotron -> NEMOTRON_PROFILE
+    SpeechBackendType.Asr4all -> ASR4ALL_VARIANT
+    else -> null
+}
+
+internal fun Preferences.recognitionModelSelection(): RecognitionModelSelection {
+    val runtimeId = this[SPEECH_BACKEND.key] ?: SPEECH_BACKEND.default
+    return RecognitionModelSelection(runtimeId, variantSetting(runtimeId)?.let { this[it.key] ?: it.default })
+}
+
+internal fun MutablePreferences.setRecognitionModelSelection(selection: RecognitionModelSelection) {
+    this[SPEECH_BACKEND.key] = selection.runtimeId
+    selection.variantId?.let { variant -> variantSetting(selection.runtimeId)?.let { this[it.key] = variant } }
+}
+
+suspend fun Context.savedRecognitionModelSelection(): RecognitionModelSelection =
+    dataStore.data.first().recognitionModelSelection()
+
 fun Context.updateRecognitionModelSelection(selection: RecognitionModelSelection) {
-    selection.asr4allVariantId?.let { setSettingBlocking(ASR4ALL_VARIANT.key, it) }
-    selection.nemotronVariantId?.let {
-        setSettingBlocking(NEMOTRON_PROFILE.key, it)
-    }
-    setSettingBlocking(SPEECH_BACKEND.key, selection.runtimeId)
+    runBlocking { dataStore.edit { it.setRecognitionModelSelection(selection) } }
 }

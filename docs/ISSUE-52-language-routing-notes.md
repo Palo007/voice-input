@@ -41,7 +41,7 @@ Source read: [futo-org/android-keyboard](https://github.com/futo-org/android-key
 | `settings/Settings.kt` | `ROUTE_BY_LANGUAGE` (off), `DICTATION_LANGUAGE` (`en`, the remembered manual choice) |
 | `settings/pages/Models.kt` | "Pick the model by language" toggle; disabled with an explanation until the Slovak model is installed |
 | `AudioRecognizer.kt` | Per-dictation `sessionSelection` (saved choice or `parakeet_sk`) used for readiness, VAD, drain, load and cleanup instead of re-reading `SPEECH_BACKEND`. `setDictationLanguage()` switches before or during recording. `routingLanguage` goes to the cleanup gates. |
-| `recognition/RecognitionModelLifecycle.kt` | `load(..., persistSelection)`: a routed load does not write `SPEECH_BACKEND` |
+| `recognition/RecognitionModelLifecycle.kt` | `load` never writes `SPEECH_BACKEND` |
 | `RecognizerView.kt` | SK \| EN button (`DictationLanguageSwitch`), probe at start, remembered choice, caption follows the routed model |
 | `VoiceInputMethodService.kt`, `RecognizeActivity.kt` | Supply the probe for their path |
 | Strings | Button labels and TalkBack descriptions, setting text, diagnostics row |
@@ -51,7 +51,7 @@ Source read: [futo-org/android-keyboard](https://github.com/futo-org/android-key
 ## Decisions
 
 1. **Routing rule.** SK and the Slovak model installed and the setting on → `parakeet_sk`. Anything else → the saved model. If the Slovak model is missing, the setting and the button have no effect (the button is hidden).
-2. **`SPEECH_BACKEND` untouched.** The routed selection lives only in the dictation session. `RecognitionModelLifecycle.load` used to write the selection back on every load; routed loads now skip that.
+2. **`SPEECH_BACKEND` untouched.** The routed selection lives only in the dictation session. `RecognitionModelLifecycle.load` used to write the selection back on every load; it no longer does.
 3. **One warm engine.** No change to `ParakeetEngineManager` or the 5-minute keep-warm. Switching SK↔EN releases the old engine with keep-warm off (closed at once) and then loads the other. The engine for the button's current language loads when recording starts, as before.
 4. **Switching during recording** (your choice): the tap releases the old engine and starts loading the other model at once, while you keep talking. Stop waits for that load. The tap is refused after Stop. It is also refused during recording if either side is a live-text model (ASR4ALL, Moonshine, Nemotron, Parakeet Unified), because those receive audio as it is recorded and cannot be swapped mid-recording; the button is shown disabled then.
 5. **Cleanup language.** While routing is active, `routingLanguage` (`sk` or `en`) is given to the Harper and S1 gates as their forced language (`forcedLanguage ?: routingLanguage`). EN opens both gates; SK closes them. Whisper's `forceLanguage` is unchanged: it alone still decides Whisper's model choice and its language provider. A detected language still wins over both.
@@ -59,7 +59,7 @@ Source read: [futo-org/android-keyboard](https://github.com/futo-org/android-key
 7. **Probe privacy.** Locale tags and ids only. The IME path names the input method that owns the last subtype (no public API gives the previous IME, so the owner of the last subtype is used). The activity path names the caller only if it is an input method, otherwise `other`, to keep receiving-app names out of diagnostics.
 8. **Model comparison and benchmark** keep their own selection; routing and the button are off for them.
 9. **Text in the app** makes no speed or accuracy claims. It says that only one model is kept in memory, so the first dictation after an SK↔EN switch takes a few seconds longer while the other model loads.
-10. **Dictation never writes `SPEECH_BACKEND`.** The dictation path now always calls `load(..., persistSelection = false)`; the write it used to do only repeated the value it had just read, and it could race with a model change in Settings or (with routing) store `parakeet_sk`.
+10. **Dictation never writes `SPEECH_BACKEND`.** `load` no longer writes the selection; the write it used to do only repeated the value it had just read, and it could race with a model change in Settings or (with routing) store `parakeet_sk`.
 11. **Switch targets must be installed.** `create()` checks which of the two targets are installed (including Whisper's files). A tap to a target that is not installed is refused.
 12. **The tap is committed late.** `create()` checks the model chosen so far, then commits the latest SK | EN choice after its last suspension, just before recording starts. A tap during start-up therefore never leaves the caption, deletion lock or live-text buffering on the other model.
 

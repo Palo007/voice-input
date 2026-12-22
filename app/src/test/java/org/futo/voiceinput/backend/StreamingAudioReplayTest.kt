@@ -23,6 +23,20 @@ class StreamingAudioReplayTest {
     }
 
     @Test
+    fun finalSilenceAddedWhileTheModelLoadsReachesTheBackendAfterTheSpeech() {
+        val replay = StreamingAudioReplay()
+        val backend = FakeStreamingBackend()
+
+        replay.reset(enabled = true)
+        replay.acceptAudio(floatArrayOf(1f))
+        replay.acceptAudio(FloatArray(2))
+        assertEquals(emptyList<Float>(), backend.samples)
+        replay.start(backend, {}, {})
+
+        assertEquals(listOf(1f, 0f, 0f), backend.samples)
+    }
+
+    @Test
     fun resetDropsBufferedAudioAndDetachesTheStreamingBackend() {
         val replay = StreamingAudioReplay()
         val firstBackend = FakeStreamingBackend()

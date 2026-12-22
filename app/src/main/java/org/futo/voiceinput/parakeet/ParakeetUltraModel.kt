@@ -2,8 +2,8 @@ package org.futo.voiceinput.parakeet
 
 import org.futo.voiceinput.recognition.PerformanceClass
 import org.futo.voiceinput.recognition.RecognitionModel
-import org.futo.voiceinput.recognition.RecognitionModelArtifact
 import org.futo.voiceinput.recognition.TranscriptionBehavior
+import org.futo.voiceinput.recognition.huggingFaceArtifact
 
 /**
  * Moondream Parakeet Ultra: a post-trained Parakeet TDT 0.6B V3 with the same 25 languages,
@@ -32,6 +32,8 @@ object ParakeetUltraModel {
         transcription = TranscriptionBehavior.FINAL_ONLY,
         recognitionLanguages = "25 European languages",
         performanceClass = PerformanceClass.DEMANDING,
+        detectsLanguage = true,
+        infoUrl = "https://huggingface.co/moondream/parakeet-ultra",
         artifacts = listOf(
             artifact("encoder.int8.onnx", 630_748_061, "677ec8e965d3319f7094548231a56efe4c08b16f90fddd064db2de277dcb6325"),
             artifact("decoder.int8.onnx", 47_658_545, "bd806df64c71fce9269769d825da80542c2761b946be4fafa30e0dabdb85025a"),
@@ -43,10 +45,5 @@ object ParakeetUltraModel {
     )
 
     private fun artifact(name: String, size: Long, hash: String) =
-        RecognitionModelArtifact(
-            name = name,
-            url = "https://huggingface.co/$repository/resolve/$revision/$name?download=true",
-            sizeBytes = size,
-            sha256 = hash
-        )
+        huggingFaceArtifact(repository, revision, name, size, hash)
 }

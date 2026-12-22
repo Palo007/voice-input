@@ -6,11 +6,17 @@ import java.io.File
 
 internal object BundledAsr4all {
     // ExecuTorch needs file paths. Android may reclaim this cache; APK assets remain the source.
+    private fun store(context: Context) = RecognitionModelStore(File(context.codeCacheDir, "bundled-recognition"))
+
+    /** After a failed load: the next one unpacks the model again if its files are wrong. */
+    @Synchronized
+    fun invalidateIfDamaged(context: Context) = store(context).invalidateIfDamaged(Asr4allModels.bundled)
+
     @Synchronized
     fun directory(context: Context): File {
         val model = Asr4allModels.bundled
-        val store = RecognitionModelStore(File(context.codeCacheDir, "bundled-recognition"))
-        if (!store.isInstalled(model, verifyHashes = true)) {
+        val store = store(context)
+        if (!store.isInstalled(model)) {
             val staged = store.stagingDirectory(model)
             check(staged.isDirectory || staged.mkdirs()) { "Cannot prepare included recognition model" }
             model.artifacts.forEach { artifact ->

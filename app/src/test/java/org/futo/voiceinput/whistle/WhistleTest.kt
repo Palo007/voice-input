@@ -21,7 +21,6 @@ class WhistleTest {
     @Test fun catalogSelectionPresentationAndEnglishCleanup() {
         val model = WhistleModel.model
         assertEquals(SpeechBackendType.Whistle, model.runtimeId.toSpeechBackendType())
-        assertEquals("orukeet", RecognitionModelCatalog.defaultModel.runtimeId)
         assertEquals(listOf(model), RecognitionModelCatalog.cards.single { it.id == "whistle" }.models)
         val lifecycle = RecognitionModelLifecycle(RecognitionModelStore(temporary.root))
         assertEquals(model, lifecycle.readiness(lifecycle.selectionFor(model))?.model)

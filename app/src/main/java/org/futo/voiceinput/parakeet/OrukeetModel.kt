@@ -24,6 +24,8 @@ object OrukeetModel {
         transcription = TranscriptionBehavior.FINAL_ONLY,
         recognitionLanguages = "25 European languages",
         performanceClass = PerformanceClass.DEMANDING,
+        detectsLanguage = true,
+        infoUrl = "https://huggingface.co/oruk/orukeet",
         artifacts = listOf(
             artifact("encoder.int8.onnx", 653_182_378, "7b55f2a504a20a8e462899f5befd45f4a1784948d76ed0127902d9cf39405487"),
             artifact("decoder.int8.onnx", 11_845_332, "c185c2afb4c77c94bb1314807ecb3dc1623057a3dc540b83e10301af9bf4cfca"),

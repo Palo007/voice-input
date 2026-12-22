@@ -53,4 +53,12 @@ class SwitchSegmentsTest {
         assertEquals("en", SwitchSegments.cleanupLanguage(listOf("en"), "en"))
         assertNull(SwitchSegments.cleanupLanguage(listOf(null), null))
     }
+
+    @Test
+    fun hidesOnlyASingleFullStopAtTheEnd() {
+        assertEquals("One. Two", SwitchSegments.withoutLastPeriod("One. Two. "))
+        assertEquals("Wait...", SwitchSegments.withoutLastPeriod("Wait..."))
+        assertEquals("Really?", SwitchSegments.withoutLastPeriod("Really?"))
+        assertEquals("", SwitchSegments.withoutLastPeriod(""))
+    }
 }

@@ -40,6 +40,10 @@ object SwitchSegments {
     /** Joins the per-model transcripts in recording order, skipping empty parts. */
     fun join(parts: List<String>): String = parts.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
 
+    /** Live text of speech that may go on: a full stop at its end is likely only the pause. */
+    fun withoutLastPeriod(text: String): String =
+        text.trimEnd().let { if (it.endsWith('.') && !it.endsWith("..")) it.dropLast(1) else it }
+
     /**
      * Language for the English cleanup gates when a recording mixes models: any Slovak part
      * keeps English-only cleanup off, so it cannot rewrite the Slovak text.

@@ -62,8 +62,8 @@ class Asr4allDeliveryTest {
             )
             scenario = activeScenario
             activeScenario.onActivity { activity ->
-                RecognizeActivity::class.java.getDeclaredMethod("sendResult", String::class.java, String::class.java)
-                    .apply { isAccessible = true }.invoke(activity, transcript, "en")
+                RecognizeActivity::class.java.getDeclaredMethod("sendResult", String::class.java)
+                    .apply { isAccessible = true }.invoke(activity, transcript)
             }
             val result = activeScenario.result
             assertEquals(Activity.RESULT_OK, result.resultCode)

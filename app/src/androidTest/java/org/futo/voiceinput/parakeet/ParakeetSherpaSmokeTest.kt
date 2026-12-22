@@ -3,6 +3,7 @@ package org.futo.voiceinput.parakeet
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
+import org.futo.voiceinput.BuildConfig
 import org.futo.voiceinput.backend.SpeechBackend
 import org.futo.voiceinput.recognition.RecognitionModelStore
 import org.junit.Assert.assertTrue
@@ -19,7 +20,9 @@ class ParakeetSherpaSmokeTest {
     @Test
     fun downloadedModelTranscribesKnownAudioSample() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        assumeTrue(context.isParakeetModelDownloaded(verifyHashes = true))
+        assumeTrue(BuildConfig.BUNDLE_PARAKEET_MODEL || RecognitionModelStore(context.filesDir).isInstalled(
+            ParakeetModel.recognitionModel, verifyHashes = true
+        ))
         transcribeKnownAudio(context, ParakeetBackend())
     }
 
@@ -29,7 +32,7 @@ class ParakeetSherpaSmokeTest {
         assumeTrue(RecognitionModelStore(context.filesDir).isInstalled(
             OrukeetModel.recognitionModel, verifyHashes = true
         ))
-        transcribeKnownAudio(context, orukeetBackend())
+        transcribeKnownAudio(context, OFFLINE_PARAKEET_BACKENDS.getValue("orukeet")())
     }
 
     private suspend fun transcribeKnownAudio(context: android.content.Context, backend: SpeechBackend) {

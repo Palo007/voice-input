@@ -26,7 +26,6 @@ class Asr4allNativeTest {
         val store = RecognitionModelStore(context.filesDir)
         Asr4allModels.models.forEach { model ->
             if (model != Asr4allModels.bundled) {
-                if (!store.isInstalled(model)) assertTrue("${model.id} artifact hashes", store.completeInstall(model))
                 assertTrue("Install ${model.id} before running this test", store.isInstalled(model, true))
             }
             val start = SystemClock.elapsedRealtime()

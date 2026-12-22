@@ -26,7 +26,7 @@ class RecognitionLanguagePresentationTest {
             recognitionLanguageGuidance(RecognitionModelCatalog.cohereTranscribe)
         )
         val tdt = RecognitionModelCatalog.cards.single { it.id == "parakeet" }
-        assertEquals("25 European languages", tdt.recognitionLanguages)
+        assertEquals("25 European languages", tdt.models.single().recognitionLanguages)
         assertTrue(tdt.description.contains("multilingual"))
     }
 

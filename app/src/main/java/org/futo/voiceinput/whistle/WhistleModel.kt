@@ -16,6 +16,8 @@ object WhistleModel {
         transcription = TranscriptionBehavior.FINAL_ONLY,
         recognitionLanguages = "English, German, French, Spanish, Italian, Dutch, Polish",
         performanceClass = PerformanceClass.LIGHT,
+        detectsLanguage = true,
+        infoUrl = "https://huggingface.co/Cactus-Compute/whistle",
         artifacts = listOf(RecognitionModelArtifact(
             "whistle.cact", "https://huggingface.co/Cactus-Compute/whistle/resolve/$REVISION/whistle.cact",
             16_919_407, "b6e02f048568ac5d01a2042556c658061e699acbc0aa2a1439f52f3d461dffeb"

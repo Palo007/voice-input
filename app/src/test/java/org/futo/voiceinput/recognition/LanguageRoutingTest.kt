@@ -15,38 +15,30 @@ class LanguageRoutingTest {
     private val selected = "parakeet_ultra"
 
     @Test
-    fun settingOffKeepsSelectedModel() {
+    fun inactiveRoutingKeepsSelectedModel() {
         DictationLanguage.values().forEach {
-            assertEquals(selected, LanguageRouting.routeRuntime(selected, settingOn = false, slovakInstalled = true, it))
+            assertEquals(selected, LanguageRouting.routeRuntime(selected, active = false, it))
         }
-        assertNull(LanguageRouting.cleanupLanguage(settingOn = false, slovakInstalled = true, DictationLanguage.Slovak))
-    }
-
-    @Test
-    fun slovakModelMissingMakesSlovakChoiceHaveNoEffect() {
-        assertEquals(selected, LanguageRouting.routeRuntime(selected, settingOn = true, slovakInstalled = false,
-            DictationLanguage.Slovak))
-        assertFalse(LanguageRouting.isActive(settingOn = true, slovakInstalled = false))
-        assertNull(LanguageRouting.cleanupLanguage(settingOn = true, slovakInstalled = false, DictationLanguage.Slovak))
+        assertNull(LanguageRouting.cleanupLanguage(active = false, DictationLanguage.Slovak))
     }
 
     @Test
     fun slovakRoutesToSlovakModel() {
-        assertEquals("parakeet_sk", LanguageRouting.routeRuntime(selected, true, true, DictationLanguage.Slovak))
-        assertEquals("parakeet_sk", LanguageRouting.routeRuntime("asr4all", true, true, DictationLanguage.Slovak))
+        assertEquals("parakeet_sk", LanguageRouting.routeRuntime(selected, true, DictationLanguage.Slovak))
+        assertEquals("parakeet_sk", LanguageRouting.routeRuntime("asr4all", true, DictationLanguage.Slovak))
         assertEquals(SpeechBackendType.ParakeetSlovak, LanguageRouting.SLOVAK_RUNTIME.toSpeechBackendType())
     }
 
     @Test
     fun englishRoutesToSelectedModel() {
-        assertEquals(selected, LanguageRouting.routeRuntime(selected, true, true, DictationLanguage.English))
-        assertEquals("whisper_ggml", LanguageRouting.routeRuntime("whisper_ggml", true, true, DictationLanguage.English))
+        assertEquals(selected, LanguageRouting.routeRuntime(selected, true, DictationLanguage.English))
+        assertEquals("whisper_ggml", LanguageRouting.routeRuntime("whisper_ggml", true, DictationLanguage.English))
     }
 
     @Test
     fun noOrOtherLanguageKeepsSelectedModel() {
-        assertEquals(selected, LanguageRouting.routeRuntime(selected, true, true, null))
-        assertEquals(selected, LanguageRouting.routeRuntime(selected, true, true, LanguageRouting.parseLanguage("cs")))
+        assertEquals(selected, LanguageRouting.routeRuntime(selected, true, null))
+        assertEquals(selected, LanguageRouting.routeRuntime(selected, true, LanguageRouting.parseLanguage("cs")))
     }
 
     @Test
@@ -64,17 +56,8 @@ class LanguageRoutingTest {
     }
 
     @Test
-    fun firstKnownLanguageSkipsUnknownTags() {
-        assertEquals(DictationLanguage.Slovak, LanguageRouting.firstKnownLanguage(listOf(null, "cs", "sk-SK", "en")))
-        assertNull(LanguageRouting.firstKnownLanguage(listOf("cs", "", null)))
-    }
-
-    @Test
-    fun keyboardLanguageWinsOtherwiseRememberedChoice() {
-        val remembered = DictationLanguage.fromSetting("sk")
-        assertEquals(DictationLanguage.Slovak, remembered)
-        assertEquals(DictationLanguage.English, LanguageRouting.initialLanguage(DictationLanguage.English, remembered))
-        assertEquals(DictationLanguage.Slovak, LanguageRouting.initialLanguage(null, remembered))
+    fun unknownSavedLanguageFallsBackToEnglish() {
+        assertEquals(DictationLanguage.Slovak, DictationLanguage.fromSetting("sk"))
         // Unknown or missing saved values fall back to English, the setting's default.
         assertEquals(DictationLanguage.English, DictationLanguage.fromSetting(null))
         assertEquals(DictationLanguage.English, DictationLanguage.fromSetting("cs"))
@@ -87,8 +70,8 @@ class LanguageRoutingTest {
 
     @Test
     fun cleanupLanguageOpensEnglishGatesOnlyForEnglish() {
-        val sk = LanguageRouting.cleanupLanguage(true, true, DictationLanguage.Slovak)
-        val en = LanguageRouting.cleanupLanguage(true, true, DictationLanguage.English)
+        val sk = LanguageRouting.cleanupLanguage(true, DictationLanguage.Slovak)
+        val en = LanguageRouting.cleanupLanguage(true, DictationLanguage.English)
         assertEquals("sk", sk)
         assertEquals("en", en)
         // SK routes to the Slovak model: the gate stays closed.
@@ -103,7 +86,7 @@ class LanguageRoutingTest {
 
     @Test
     fun routingOffLeavesGatesToTheirBackendDefaults() {
-        val none = LanguageRouting.cleanupLanguage(false, true, DictationLanguage.English)
+        val none = LanguageRouting.cleanupLanguage(false, DictationLanguage.English)
         assertNull(none)
         assertTrue(s1(SpeechBackendType.ParakeetUltra, none))
     }

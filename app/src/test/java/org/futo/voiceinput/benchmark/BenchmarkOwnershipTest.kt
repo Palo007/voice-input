@@ -19,7 +19,7 @@ class BenchmarkOwnershipTest {
         try {
             try { lifecycle.acquireSession(null); fail("Legacy dictation overlapped benchmark") } catch (_: IllegalStateException) { }
             try { lifecycle.acquireBenchmark(); fail("Duplicate benchmark accepted") } catch (_: IllegalStateException) { }
-            try { lifecycle.delete(RecognitionModelCatalog.defaultModel, null); fail("Deletion overlapped benchmark") } catch (_: IllegalStateException) { }
+            try { lifecycle.delete(RecognitionModelCatalog.parakeetUnified, null); fail("Deletion overlapped benchmark") } catch (_: IllegalStateException) { }
         } finally { benchmark.close() }
         lifecycle.acquireSession(null).close()
     }

@@ -10,6 +10,7 @@ import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -95,7 +96,8 @@ class ParakeetBackend internal constructor(
         }
     }
 
-    override suspend fun close() = withContext(Dispatchers.IO) {
+    /** Finishes even when the caller is cancelled: nobody else frees the native memory. */
+    override suspend fun close() = withContext(NonCancellable + Dispatchers.IO) {
         mutex.withLock {
             decoder?.close()
             decoder = null
@@ -106,23 +108,20 @@ class ParakeetBackend internal constructor(
         decoder ?: throw IllegalStateException("Parakeet backend is not loaded")
 }
 
-internal fun orukeetBackend(): SpeechBackend = ParakeetBackend(
-    decoderFactory = { SherpaParakeetDecoder(it, OrukeetModel.recognitionModel, featureDim = 128) }
-)
-
-internal fun parakeetUltraBackend(): ParakeetBackend = ParakeetBackend(
-    decoderFactory = { SherpaParakeetDecoder(it, ParakeetUltraModel.recognitionModel, featureDim = 128) }
-)
-
-internal fun parakeetSlovakBackend(): ParakeetBackend = ParakeetBackend(
-    decoderFactory = { SherpaParakeetDecoder(it, ParakeetSlovakModel.recognitionModel, featureDim = 128) },
-    latinScheme = LatinScript.Scheme.Slovak
+/** The Parakeet engines that transcribe a finished recording, by runtime id. */
+internal val OFFLINE_PARAKEET_BACKENDS: Map<String, () -> ParakeetBackend> = mapOf(
+    "parakeet" to { ParakeetBackend() },
+    "orukeet" to { ParakeetBackend({ SherpaParakeetDecoder(it, OrukeetModel.recognitionModel) }) },
+    "parakeet_ultra" to { ParakeetBackend({ SherpaParakeetDecoder(it, ParakeetUltraModel.recognitionModel) }) },
+    "parakeet_sk" to {
+        ParakeetBackend({ SherpaParakeetDecoder(it, ParakeetSlovakModel.recognitionModel) },
+            latinScheme = LatinScript.Scheme.Slovak)
+    }
 )
 
 private class SherpaParakeetDecoder(
     context: Context,
-    recognitionModel: RecognitionModel = ParakeetModel.recognitionModel,
-    featureDim: Int = 80
+    recognitionModel: RecognitionModel = ParakeetModel.recognitionModel
 ) : ParakeetDecoder {
     private val recognizer: OfflineRecognizer
 
@@ -136,7 +135,7 @@ private class SherpaParakeetDecoder(
             File(File(context.filesDir, recognitionModel.directoryName), name).absolutePath
         }
         val config = OfflineRecognizerConfig(
-            featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = featureDim, dither = 0.0f),
+            featConfig = FeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 128, dither = 0.0f),
             modelConfig = OfflineModelConfig(
                 transducer = OfflineTransducerModelConfig(
                     encoder = model("encoder.int8.onnx"),
@@ -148,8 +147,7 @@ private class SherpaParakeetDecoder(
                 provider = "cpu",
                 modelType = "nemo_transducer"
             ),
-            decodingMethod = "greedy_search",
-            maxActivePaths = 4
+            decodingMethod = "greedy_search"
         )
         recognizer = OfflineRecognizer(assetManager = assetManager, config = config)
     }

@@ -27,42 +27,32 @@ class RecognitionModelUpdateTest {
     }
 
     private fun install(store: RecognitionModelStore, model: RecognitionModel, content: String) {
-        val directory = store.modelDirectory(model).apply { mkdirs() }
-        File(directory, "model.bin").writeText(content)
-        assertTrue(store.completeInstall(model))
+        stage(store, model, content)
+        assertTrue(store.validateStaged(model))
+        store.activateStaged(model)
     }
 
     private fun stage(store: RecognitionModelStore, model: RecognitionModel, content: String) {
         File(store.stagingDirectory(model).apply { mkdirs() }, "model.bin").writeText(content)
     }
 
-    @Test fun olderPinnedVersionRemainsUsableUntilExplicitActivationAndNextLoadSeesNewFiles() = runBlocking {
-        val old = fixture("1", "old")
-        val successor = fixture("2", "new").copy(supportedOlderVersions = listOf(old))
+    @Test fun reinstallingAModelKeepsTheSelectionAndLeavesNoFilesBehind() = runBlocking {
+        val model = fixture("1", "old")
         val store = RecognitionModelStore(temporaryFolder.root)
-        install(store, old, "old")
-        val lifecycle = RecognitionModelLifecycle(store, listOf(successor))
-        val selection = RecognitionModelSelection("fixture")
-        val before = requireNotNull(lifecycle.readiness(selection))
-        assertTrue(before.isReady)
-        assertEquals("1", before.installedModel?.version)
-        assertEquals(successor, before.optionalUpgrade)
-        stage(store, successor, "new")
-        assertEquals("old", File(store.modelDirectory(old), "model.bin").readText())
+        install(store, model, "old")
+        stage(store, model, "old")
+        val lifecycle = RecognitionModelLifecycle(store, listOf(model))
         val revision = RecognitionModelLifecycle.invalidations.value
-        lifecycle.activateInstallation(successor) { fail("An update changed the selection") }
-        val after = requireNotNull(lifecycle.readiness(selection))
-        assertEquals("2", after.installedModel?.version)
-        assertNull(after.optionalUpgrade)
-        assertEquals("new", File(store.modelDirectory(successor), "model.bin").readText())
-        assertFalse(store.stagingDirectory(successor).exists())
+        lifecycle.activateInstallation(model) { fail("A reinstall changed the selection") }
+        assertTrue(store.isInstalled(model, verifyHashes = true))
+        assertFalse(store.stagingDirectory(model).exists())
         assertFalse(File(temporaryFolder.root, ".fixture.previous").exists())
         assertTrue(RecognitionModelLifecycle.invalidations.value > revision)
     }
 
     @Test fun corruptOrInterruptedCandidatePreservesWorkingInstallationAndPublishesFailure() = runBlocking {
         val old = fixture("1", "old")
-        val next = fixture("2", "new").copy(supportedOlderVersions = listOf(old))
+        val next = fixture("2", "new")
         val store = RecognitionModelStore(temporaryFolder.root)
         install(store, old, "old")
         val lifecycle = RecognitionModelLifecycle(store, listOf(next))
@@ -70,46 +60,35 @@ class RecognitionModelUpdateTest {
         val revision = RecognitionModelLifecycle.invalidations.value
         assertTrue(runCatching { lifecycle.activateInstallation(next) {} }.isFailure)
         assertTrue(RecognitionModelLifecycle.invalidations.value > revision)
-        assertEquals(old, store.installedVersion(next, true))
+        assertTrue(store.isInstalled(old, verifyHashes = true))
         assertEquals("old", File(store.modelDirectory(old), "model.bin").readText())
         store.stagingDirectory(next).deleteRecursively()
-        assertEquals(old, RecognitionModelStore(temporaryFolder.root).installedVersion(next))
+        assertTrue(RecognitionModelStore(temporaryFolder.root).isInstalled(old))
     }
 
     @Test fun failedRenameRollsBackAndProcessInterruptionRestoresPreviousVersion() {
         val old = fixture("1", "old")
-        val next = fixture("2", "new").copy(supportedOlderVersions = listOf(old))
+        val next = fixture("2", "new")
         val store = RecognitionModelStore(temporaryFolder.root, moveDirectory = { from, to ->
             if (from.name.endsWith(".staging")) false else from.renameTo(to)
         })
-        install(store, old, "old")
+        install(RecognitionModelStore(temporaryFolder.root), old, "old")
         stage(store, next, "new")
         assertTrue(store.validateStaged(next))
         assertThrows(IllegalStateException::class.java) { store.activateStaged(next) }
-        assertEquals(old, store.installedVersion(next, true))
+        assertTrue(store.isInstalled(old, verifyHashes = true))
         val backup = File(temporaryFolder.root, ".fixture.previous")
         assertTrue(store.modelDirectory(old).renameTo(backup))
         File(temporaryFolder.root, ".fixture.activating").writeText("2")
         // Simulate a process dying after publishing the new directory, before committing it.
         assertTrue(store.stagingDirectory(next).renameTo(store.modelDirectory(next)))
-        assertEquals(old, RecognitionModelStore(temporaryFolder.root).installedVersion(next))
+        assertTrue(RecognitionModelStore(temporaryFolder.root).isInstalled(old))
         assertFalse(backup.exists())
-    }
-
-    @Test fun cheapReadinessUsesPinnedOlderManifestWithoutHashingAndNoSuccessorMeansSilence() {
-        val old = fixture("1", "old")
-        val next = fixture("2", "new").copy(supportedOlderVersions = listOf(old))
-        install(RecognitionModelStore(temporaryFolder.root), old, "old")
-        val cheap = RecognitionModelStore(temporaryFolder.root) { error("Readiness hashed model contents") }
-        assertEquals(old, cheap.installedVersion(next))
-        val lifecycle = RecognitionModelLifecycle(cheap, listOf(old))
-        assertNull(lifecycle.readiness(RecognitionModelSelection("fixture"))?.optionalUpgrade)
-        assertTrue(RecognitionModelCatalog.models.all { it.supportedOlderVersions.isEmpty() })
     }
 
     @Test fun activationWaitsForRecordingIncludingBeforeRuntimeLoadAndCancellationRetainsOldVersion() = runBlocking {
         val old = fixture("1", "old")
-        val next = fixture("2", "new").copy(supportedOlderVersions = listOf(old))
+        val next = fixture("2", "new")
         val store = RecognitionModelStore(temporaryFolder.root)
         install(store, old, "old")
         stage(store, next, "new")
@@ -120,95 +99,68 @@ class RecognitionModelUpdateTest {
                 lifecycle.activateInstallation(next) { fail("Update changed selection") }
             }
             assertTrue(canceledUpdate.isActive)
-            assertEquals(old, store.installedVersion(next))
+            assertTrue(store.isInstalled(old))
             canceledUpdate.cancel()
             canceledUpdate.join()
-            assertEquals(old, store.installedVersion(next))
+            assertTrue(store.isInstalled(old))
+            var selected = false
             val update = launch(start = CoroutineStart.UNDISPATCHED) {
-                lifecycle.activateInstallation(next) { fail("Update changed selection") }
+                lifecycle.activateInstallation(next) { selected = true }
             }
             // A second recording cannot lose its installation while the first one ends.
             val secondRecording = lifecycle.acquireSession(old)
             recording.close()
             yield()
             assertTrue(update.isActive)
-            assertEquals(old, store.installedVersion(next))
+            assertTrue(store.isInstalled(old))
             secondRecording.close()
             update.join()
-            assertEquals("2", store.installedVersion(next)?.version)
+            assertTrue(store.isInstalled(next))
+            assertTrue(selected)
         } finally { recording.close() }
-    }
-
-    @Test fun unrelatedVersionFailureCannotInvalidateWorkingOlderInstallation() {
-        val old = fixture("1", "old")
-        val next = fixture("2", "new").copy(supportedOlderVersions = listOf(old))
-        val store = RecognitionModelStore(temporaryFolder.root)
-        install(store, old, "old")
-        store.invalidate(next)
-        assertEquals(old, store.installedVersion(next))
-    }
-
-    @Test fun failedOlderRuntimeLoadInvalidatesTheAttemptedInstallation() = runBlocking {
-        val old = fixture("1", "old")
-        val next = fixture("2", "new").copy(supportedOlderVersions = listOf(old))
-        val store = RecognitionModelStore(temporaryFolder.root)
-        install(store, old, "old")
-        val lifecycle = RecognitionModelLifecycle(store, listOf(next))
-        val selection = RecognitionModelSelection("fixture")
-        val revision = RecognitionModelLifecycle.invalidations.value
-        assertTrue(runCatching {
-            lifecycle.acquireRuntime(selection) { error("injected older runtime load failure") }
-        }.isFailure)
-        assertTrue(RecognitionModelLifecycle.invalidations.value > revision)
-        val readiness = requireNotNull(lifecycle.readiness(selection))
-        assertFalse(readiness.isReady)
-        assertNull(readiness.optionalUpgrade)
-        assertEquals(RecognitionModelRepairReason.INVALID_OR_INCOMPATIBLE, readiness.repairReason)
-        assertEquals("old", File(store.modelDirectory(old), "model.bin").readText())
     }
 
     @Test fun canceledOrOomRuntimeLoadPreservesTheInstalledVersion() = runBlocking {
         val old = fixture("1", "old")
-        val next = fixture("2", "new").copy(supportedOlderVersions = listOf(old))
         val store = RecognitionModelStore(temporaryFolder.root)
         install(store, old, "old")
-        val lifecycle = RecognitionModelLifecycle(store, listOf(next))
+        val lifecycle = RecognitionModelLifecycle(store, listOf(old))
         for (failure in listOf(kotlinx.coroutines.CancellationException("injected"), OutOfMemoryError("injected"))) {
             val revision = RecognitionModelLifecycle.invalidations.value
             val result = runCatching {
                 lifecycle.acquireRuntime(RecognitionModelSelection("fixture")) { throw failure }
             }
             assertSame(failure, result.exceptionOrNull())
-            assertEquals(old, store.installedVersion(next))
+            assertTrue(store.isInstalled(old))
             assertEquals(revision, RecognitionModelLifecycle.invalidations.value)
         }
     }
 
     @Test fun backendAcquisitionUsesInstalledVersionAndNextLoadUsesActivatedPayload() = runBlocking {
         val old = fixture("1", "old")
-        val next = fixture("2", "new").copy(supportedOlderVersions = listOf(old))
+        val next = fixture("2", "new")
         val store = RecognitionModelStore(temporaryFolder.root)
         install(store, old, "old")
         stage(store, next, "new")
         val lifecycle = RecognitionModelLifecycle(store, listOf(next))
         val selection = RecognitionModelSelection("fixture")
         val versions = mutableListOf<String>()
-        suspend fun load() = lifecycle.acquireRuntime(selection) { readiness ->
+        suspend fun load(lifecycle: RecognitionModelLifecycle) = lifecycle.acquireRuntime(selection) { readiness ->
             val installed = requireNotNull(readiness?.installedModel)
             versions += installed.version
             FixtureBackend(File(store.modelDirectory(installed), "model.bin").readText())
         }
-        val first = load()
+        val first = load(RecognitionModelLifecycle(store, listOf(old)))
         val update = launch(start = CoroutineStart.UNDISPATCHED) { lifecycle.activateInstallation(next) {} }
         assertTrue(update.isActive)
         assertEquals("old", first.transcribe(floatArrayOf()))
         assertTrue(runCatching { lifecycle.releaseRuntime(first) { error("close failed") } }.isFailure)
         yield()
         assertTrue(update.isActive)
-        assertEquals(old, store.installedVersion(next))
+        assertTrue(store.isInstalled(old))
         lifecycle.releaseRuntime(first) { first.close() }
         update.join()
-        val second = load()
+        val second = load(lifecycle)
         assertEquals("new", second.transcribe(floatArrayOf()))
         assertEquals(listOf("1", "2"), versions)
         lifecycle.releaseRuntime(second) { second.close() }
@@ -233,18 +185,21 @@ class RecognitionModelUpdateTest {
         assertFalse(observer.readiness(RecognitionModelSelection("fixture"))!!.isReady)
     }
 
-    @Test fun loadFailurePublishesRepairOnlyAfterVersionBoundInvalidationSettles() {
+    @Test fun loadFailureOfADamagedModelPublishesRepairAndKeepsItsFiles() = runBlocking {
         val model = fixture("1", "old")
         val store = RecognitionModelStore(temporaryFolder.root)
         install(store, model, "old")
+        File(store.modelDirectory(model), "model.bin").writeText("bad")
         val lifecycle = RecognitionModelLifecycle(store, listOf(model))
         val revision = RecognitionModelLifecycle.invalidations.value
-        lifecycle.invalidateInstallation(model)
+        assertTrue(runCatching {
+            lifecycle.acquireRuntime(RecognitionModelSelection("fixture")) { error("injected load failure") }
+        }.isFailure)
         assertTrue(RecognitionModelLifecycle.invalidations.value > revision)
         val readiness = requireNotNull(lifecycle.readiness(RecognitionModelSelection("fixture")))
         assertFalse(readiness.isReady)
         assertEquals(RecognitionModelRepairReason.INVALID_OR_INCOMPATIBLE, readiness.repairReason)
-        assertEquals("old", File(store.modelDirectory(model), "model.bin").readText())
+        assertEquals("bad", File(store.modelDirectory(model), "model.bin").readText())
     }
 
     private class FixtureBackend(private val payload: String) : SpeechBackend {

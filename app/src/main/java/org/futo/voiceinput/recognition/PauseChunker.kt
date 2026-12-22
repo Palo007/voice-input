@@ -5,9 +5,9 @@ import kotlin.math.sqrt
 /**
  * Live text at pauses for offline models (issue #52, idea 2).
  *
- * While the user speaks, the recording is cut at pauses and each finished piece is decoded by
- * the offline model, so its text can be shown before Stop. After Stop only the last piece is
- * left to decode. This object only picks where to cut; it does not decode.
+ * While the user speaks, the recording is cut at pauses. Pieces next to each other form a group of
+ * up to about 15 s that is decoded again as a whole at each pause, because a piece decoded alone
+ * ends like a sentence. This object only picks where to cut; it does not decode.
  *
  * Pauses are found from the level of 20 ms frames relative to this piece's own speech level,
  * so quiet recordings (about -37 dBFS) are cut the same way as loud ones.
@@ -33,6 +33,17 @@ object PauseChunker {
      */
     private const val SPEECH_LEVEL_FRAMES = 25
 
+    /** Speech and background level of the 20 ms frames in [rms]. */
+    private class Levels(rms: DoubleArray) {
+        private val sorted = rms.sortedArray()
+        private val floor = sorted[rms.size / 10]
+        private val speech = sorted[maxOf(rms.size * 9 / 10, rms.size - SPEECH_LEVEL_FRAMES)]
+        val hasSpeech = speech >= MIN_SPEECH_RMS
+        val canTellPauses = speech >= floor * MIN_CONTRAST
+        /** Halfway between background and speech on a log scale, but well below speech. */
+        val quiet = minOf(sqrt(maxOf(floor, 1e-6) * speech), speech / 4)
+    }
+
     /**
      * Returns an absolute sample index in (from, to) where the piece [from, to) can be cut and its
      * first part decoded, or null when there is no good cut yet. [samples] holds [from, to).
@@ -42,14 +53,11 @@ object PauseChunker {
         if (length < MIN_CHUNK_SAMPLES) return null
         val frames = length / FRAME_SAMPLES
         val rms = frameRms(samples, frames)
-        val sorted = rms.sortedArray()
-        val floor = sorted[frames / 10]
-        val speech = sorted[maxOf(frames * 9 / 10, frames - SPEECH_LEVEL_FRAMES)]
-        if (speech < MIN_SPEECH_RMS) return null
+        val levels = Levels(rms)
+        if (!levels.hasSpeech) return null
 
-        if (speech >= floor * MIN_CONTRAST) {
-            // Halfway between background and speech on a log scale, but well below speech.
-            val quiet = minOf(sqrt(maxOf(floor, 1e-6) * speech), speech / 4)
+        if (levels.canTellPauses) {
+            val quiet = levels.quiet
             val minCutFrame = MIN_CHUNK_SAMPLES / FRAME_SAMPLES
             // The latest pause wins, so as much text as possible is shown at once.
             var runEnd = frames
@@ -74,6 +82,25 @@ object PauseChunker {
         return SwitchSegments.quietCut(samples, from, to - 10 * FRAME_SAMPLES).takeIf { it > from }
     }
 
+    /** Length in 20 ms frames of the quiet stretch around sample [at] of [samples]. */
+    fun pauseFrames(samples: FloatArray, at: Int): Int {
+        val rms = frameRms(samples, samples.size / FRAME_SAMPLES)
+        if (rms.isEmpty()) return 0
+        val quiet = Levels(rms).quiet
+        val frame = minOf(at / FRAME_SAMPLES, rms.size)
+        return (frame until rms.size).takeWhile { rms[it] < quiet }.size +
+            (frame - 1 downTo 0).takeWhile { rms[it] < quiet }.size
+    }
+
+    /**
+     * Where to close the group that starts at [start], before it grows to [end]: null while it is not
+     * full, otherwise the longest of the earlier [cuts] in it, preferring those after its first 5 s.
+     */
+    fun closingCut(start: Int, end: Int, cuts: Collection<Int>, pauseFrames: (Int) -> Int): Int? {
+        if (end - start <= MAX_CHUNK_SAMPLES) return null
+        return cuts.filter { it - start >= MAX_CHUNK_SAMPLES / 3 }.ifEmpty { cuts }.maxByOrNull(pauseFrames)
+    }
+
     /** A tail with fewer loud frames than this (60 ms) holds no word, only clicks or breath. */
     private const val MAX_TAIL_SPEECH_FRAMES = 3
 
@@ -86,15 +113,11 @@ object PauseChunker {
     fun isSilentTail(reference: FloatArray, tail: FloatArray): Boolean {
         val referenceFrames = reference.size / FRAME_SAMPLES
         if (referenceFrames < MIN_CHUNK_SAMPLES / FRAME_SAMPLES) return false
-        val rms = frameRms(reference, referenceFrames)
-        rms.sort()
-        val floor = rms[referenceFrames / 10]
-        val speech = rms[maxOf(referenceFrames * 9 / 10, referenceFrames - SPEECH_LEVEL_FRAMES)]
-        if (speech < MIN_SPEECH_RMS || speech < floor * MIN_CONTRAST) return false
-        val quiet = minOf(sqrt(maxOf(floor, 1e-6) * speech), speech / 4)
+        val levels = Levels(frameRms(reference, referenceFrames))
+        if (!levels.hasSpeech || !levels.canTellPauses) return false
         // A partial last frame is checked too: the end of the tail is where a new word would be.
         val tailFrames = (tail.size + FRAME_SAMPLES - 1) / FRAME_SAMPLES
-        return frameRms(tail, tailFrames).count { it >= quiet } < MAX_TAIL_SPEECH_FRAMES
+        return frameRms(tail, tailFrames).count { it >= levels.quiet } < MAX_TAIL_SPEECH_FRAMES
     }
 
     private fun frameRms(samples: FloatArray, frames: Int) = DoubleArray(frames) { frame ->

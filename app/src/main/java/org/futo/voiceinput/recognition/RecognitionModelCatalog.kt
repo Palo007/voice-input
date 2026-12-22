@@ -1,5 +1,6 @@
 package org.futo.voiceinput.recognition
 
+import org.futo.voiceinput.downloader.deletePartialDownloads
 import org.futo.voiceinput.parakeet.ParakeetModel
 import org.futo.voiceinput.parakeet.OrukeetModel
 import org.futo.voiceinput.parakeet.ParakeetSlovakModel
@@ -33,6 +34,11 @@ data class RecognitionModelArtifact(
     }
 }
 
+internal fun huggingFaceArtifact(repository: String, revision: String, name: String, sizeBytes: Long, sha256: String) =
+    RecognitionModelArtifact(
+        name, "https://huggingface.co/$repository/resolve/$revision/$name?download=true", sizeBytes, sha256
+    )
+
 data class RecognitionModel(
     val id: String,
     val version: String,
@@ -50,7 +56,10 @@ data class RecognitionModel(
     val archive: RecognitionModelArtifact? = null,
     val archiveRoot: String? = null,
     val completionMarker: String = ".download_complete",
-    val supportedOlderVersions: List<RecognitionModel> = emptyList()
+    /** Finds the spoken language by itself. */
+    val detectsLanguage: Boolean = false,
+    /** The publisher's page about the model. */
+    val infoUrl: String? = null
 ) {
     init {
         require(id.isNotBlank() && version.isNotBlank())
@@ -58,12 +67,6 @@ data class RecognitionModel(
             !directoryName.contains('/') && !directoryName.contains('\\'))
         require(artifacts.isNotEmpty() && artifacts.map { it.name }.distinct().size == artifacts.size)
         require((archive == null) == (archiveRoot == null))
-        require(supportedOlderVersions.all {
-            it.id == id && it.runtimeId == runtimeId && it.variantId == variantId &&
-                it.directoryName == directoryName && it.version != version &&
-                it.artifacts.map { artifact -> artifact.name } == artifacts.map { artifact -> artifact.name } &&
-                it.supportedOlderVersions.isEmpty()
-        })
     }
 
     val transferBytes = archive?.sizeBytes ?: artifacts.sumOf { it.sizeBytes }
@@ -76,8 +79,6 @@ data class RecognitionModelCard(
     val displayName: String,
     val description: String,
     val transcription: TranscriptionBehavior,
-    val recognitionLanguages: String,
-    val performanceClasses: Set<PerformanceClass>,
     val models: List<RecognitionModel>
 )
 
@@ -109,6 +110,7 @@ object RecognitionModelCatalog {
         transcription = TranscriptionBehavior.BUFFERED_LIVE,
         recognitionLanguages = "English",
         performanceClass = PerformanceClass.DEMANDING,
+        infoUrl = "https://huggingface.co/$PARAKEET_UNIFIED_REPOSITORY",
         artifacts = listOf(
             parakeetUnifiedArtifact("encoder.int8.onnx", 654_046_389, "e566c3f014598a41724f2df028779a2d4cf7943cbefa324964f6a72e8ee255fb"),
             parakeetUnifiedArtifact("decoder.int8.onnx", 7_257_777, "34fea72425d2506600772ba191a6d3f99c0710abdb68d9a3dc89fa8cb2aa473a"),
@@ -182,6 +184,7 @@ object RecognitionModelCatalog {
         transcription = TranscriptionBehavior.FINAL_ONLY,
         recognitionLanguages = "14 languages, including Arabic and English",
         performanceClass = PerformanceClass.DEMANDING,
+        infoUrl = "https://huggingface.co/CohereLabs/cohere-transcribe-03-2026",
         artifacts = listOf(
             cohereArtifact("encoder.int8.onnx", 3_090_822, "cf704f8cfa90e3f0a76f9ffc05998bdf00ba9ae983192c14a85a3a5eb008b367"),
             cohereArtifact("encoder.int8.onnx.data", 2_731_503_072, "bcf1b7148c8518ae52df1ad2d2fc2b4e89261ea23e6c874eef1d9f55bcbaa4a3"),
@@ -191,140 +194,59 @@ object RecognitionModelCatalog {
     )
 
     private fun cohereArtifact(name: String, sizeBytes: Long, sha256: String) =
-        RecognitionModelArtifact(
-            name,
-            "https://huggingface.co/csukuangfj2/$COHERE_DIRECTORY/resolve/$COHERE_REVISION/$name?download=true",
-            sizeBytes,
-            sha256
-        )
+        huggingFaceArtifact("csukuangfj2/$COHERE_DIRECTORY", COHERE_REVISION, name, sizeBytes, sha256)
 
     val cards = listOf(
-        RecognitionModelCard(
-            id = "phonon-2",
-            runtimeId = phonon.runtimeId,
-            displayName = phonon.displayName,
-            description = phonon.description,
-            transcription = phonon.transcription,
-            recognitionLanguages = phonon.recognitionLanguages,
-            performanceClasses = setOf(phonon.performanceClass),
-            models = listOf(phonon)
-        ),
-        RecognitionModelCard(
-            id = "whistle", runtimeId = whistle.runtimeId, displayName = whistle.displayName,
-            description = whistle.description, transcription = whistle.transcription,
-            recognitionLanguages = whistle.recognitionLanguages,
-            performanceClasses = setOf(whistle.performanceClass), models = listOf(whistle)
-        ),
+        card(phonon, "phonon-2"),
+        card(whistle, "whistle"),
         RecognitionModelCard(
             id = "asr4all", runtimeId = "asr4all", displayName = "ASR4ALL",
             description = "English text as you speak, with built-in text cleanup.",
-            transcription = TranscriptionBehavior.LIVE, recognitionLanguages = "English",
-            performanceClasses = PerformanceClass.entries.toSet(),
+            transcription = TranscriptionBehavior.LIVE,
             models = org.futo.voiceinput.asr4all.Asr4allModels.models
         ),
-        RecognitionModelCard(
-            id = "parakeet-redux",
-            runtimeId = parakeetRedux.runtimeId,
-            displayName = parakeetRedux.displayName,
-            description = parakeetRedux.description,
-            transcription = parakeetRedux.transcription,
-            recognitionLanguages = parakeetRedux.recognitionLanguages,
-            performanceClasses = setOf(parakeetRedux.performanceClass),
-            models = listOf(parakeetRedux)
-        ),
+        card(parakeetRedux, "parakeet-redux"),
         RecognitionModelCard(
             id = "nemotron",
             runtimeId = "nemotron",
             displayName = "Nemotron",
             description = "NVIDIA live recognition through Sherpa-ONNX.",
             transcription = TranscriptionBehavior.LIVE,
-            recognitionLanguages = "English",
-            performanceClasses = PerformanceClass.entries.toSet(),
             models = nemotronEnglishProfiles
         ),
-        RecognitionModelCard(
-            id = "nemotron-multilingual",
-            runtimeId = "nemotron",
-            displayName = "Nemotron 3.5",
-            description = "Live multilingual dictation with Auto-detect and 28 selectable languages.",
-            transcription = TranscriptionBehavior.LIVE,
-            recognitionLanguages = "28 languages and Auto-detect",
-            performanceClasses = setOf(PerformanceClass.DEMANDING),
-            models = listOf(nemotronMultilingual)
+        card(
+            nemotronMultilingual, "nemotron-multilingual", "Nemotron 3.5",
+            "Live multilingual dictation with Auto-detect and 28 selectable languages."
         ),
-        RecognitionModelCard(
-            id = "parakeet",
-            runtimeId = "parakeet",
-            displayName = "Parakeet TDT",
-            description = "Final-only multilingual NVIDIA recognition focused on accuracy.",
-            transcription = TranscriptionBehavior.FINAL_ONLY,
-            recognitionLanguages = ParakeetModel.recognitionModel.recognitionLanguages,
-            performanceClasses = setOf(PerformanceClass.DEMANDING),
-            models = listOf(ParakeetModel.recognitionModel)
+        card(
+            ParakeetModel.recognitionModel, "parakeet", "Parakeet TDT",
+            "Final-only multilingual NVIDIA recognition focused on accuracy."
         ),
-        RecognitionModelCard(
-            id = "parakeet-ultra",
-            runtimeId = "parakeet_ultra",
-            displayName = "Parakeet Ultra",
-            description = ParakeetUltraModel.recognitionModel.description,
-            transcription = TranscriptionBehavior.FINAL_ONLY,
-            recognitionLanguages = ParakeetUltraModel.recognitionModel.recognitionLanguages,
-            performanceClasses = setOf(PerformanceClass.DEMANDING),
-            models = listOf(ParakeetUltraModel.recognitionModel)
+        card(ParakeetUltraModel.recognitionModel, "parakeet-ultra"),
+        card(ParakeetSlovakModel.recognitionModel, "parakeet-sk"),
+        card(OrukeetModel.recognitionModel, "orukeet"),
+        card(
+            parakeetUnified, "parakeet-unified", "Parakeet Unified",
+            "Buffered live English recognition that recomputes left context; choose Nemotron for lower-latency streaming."
         ),
-        RecognitionModelCard(
-            id = "parakeet-sk",
-            runtimeId = "parakeet_sk",
-            displayName = "Parakeet TDT V3 Slovak",
-            description = ParakeetSlovakModel.recognitionModel.description,
-            transcription = TranscriptionBehavior.FINAL_ONLY,
-            recognitionLanguages = ParakeetSlovakModel.recognitionModel.recognitionLanguages,
-            performanceClasses = setOf(PerformanceClass.DEMANDING),
-            models = listOf(ParakeetSlovakModel.recognitionModel)
-        ),
-        RecognitionModelCard(
-            id = "orukeet",
-            runtimeId = "orukeet",
-            displayName = "Orukeet",
-            description = OrukeetModel.recognitionModel.description,
-            transcription = TranscriptionBehavior.FINAL_ONLY,
-            recognitionLanguages = OrukeetModel.recognitionModel.recognitionLanguages,
-            performanceClasses = setOf(PerformanceClass.DEMANDING),
-            models = listOf(OrukeetModel.recognitionModel)
-        ),
-        RecognitionModelCard(
-            id = "parakeet-unified",
-            runtimeId = "parakeet_unified",
-            displayName = "Parakeet Unified",
-            description = "Buffered live English recognition that recomputes left context; choose Nemotron for lower-latency streaming.",
-            transcription = TranscriptionBehavior.BUFFERED_LIVE,
-            recognitionLanguages = "English",
-            performanceClasses = setOf(PerformanceClass.DEMANDING),
-            models = listOf(parakeetUnified)
-        ),
-        RecognitionModelCard(
-            id = "cohere",
-            runtimeId = "cohere",
-            displayName = cohereTranscribe.displayName,
-            description = cohereTranscribe.description,
-            transcription = TranscriptionBehavior.FINAL_ONLY,
-            recognitionLanguages = cohereTranscribe.recognitionLanguages,
-            performanceClasses = setOf(PerformanceClass.DEMANDING),
-            models = listOf(cohereTranscribe)
-        ),
+        card(cohereTranscribe, "cohere"),
         RecognitionModelCard(
             id = "whisper",
             runtimeId = "whisper_ggml",
             displayName = "Whisper (legacy)",
             description = "Legacy English and multilingual recognition that returns text after recording stops.",
             transcription = TranscriptionBehavior.FINAL_ONLY,
-            recognitionLanguages = "English and multilingual",
-            performanceClasses = PerformanceClass.entries.toSet(),
             models = emptyList()
         )
     )
 
-    val defaultModel = OrukeetModel.recognitionModel
+    private fun card(
+        model: RecognitionModel,
+        id: String,
+        displayName: String = model.displayName,
+        description: String = model.description
+    ) = RecognitionModelCard(id, model.runtimeId, displayName, description, model.transcription, listOf(model))
+
     val models = cards.flatMap { it.models }
 
     fun modelFor(runtimeId: String, variantId: String? = null): RecognitionModel? =
@@ -363,6 +285,7 @@ object RecognitionModelCatalog {
             transcription = TranscriptionBehavior.LIVE,
             recognitionLanguages = "English",
             performanceClass = performanceClass,
+            infoUrl = "https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b",
             artifacts = listOf(
                 artifact("encoder.int8.onnx", encoderSizeBytes, encoderSha256),
                 artifact("decoder.int8.onnx", 7_257_753, "0be9702c2f427a2b6bb241d298e0d3836a558de1f5b9fd3018f1cce6e2b3fa98"),
@@ -380,20 +303,14 @@ object RecognitionModelCatalog {
     }
 
     private fun parakeetUnifiedArtifact(name: String, sizeBytes: Long, sha256: String) =
-        RecognitionModelArtifact(
-            name = name,
-            url = "https://huggingface.co/$PARAKEET_UNIFIED_REPOSITORY/resolve/$PARAKEET_UNIFIED_VERSION/$name?download=true",
-            sizeBytes = sizeBytes,
-            sha256 = sha256
-        )
+        huggingFaceArtifact(PARAKEET_UNIFIED_REPOSITORY, PARAKEET_UNIFIED_VERSION, name, sizeBytes, sha256)
 
     private fun nemotronMultilingualPackage(): RecognitionModel {
         val directory =
             "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-$NEMOTRON_MULTILINGUAL_VERSION"
-        val baseUrl =
-            "https://huggingface.co/csukuangfj2/$directory/resolve/$NEMOTRON_MULTILINGUAL_REVISION"
+        val repository = "csukuangfj2/$directory"
         fun artifact(name: String, sizeBytes: Long, sha256: String) =
-            RecognitionModelArtifact(name, "$baseUrl/$name?download=true", sizeBytes, sha256)
+            huggingFaceArtifact(repository, NEMOTRON_MULTILINGUAL_REVISION, name, sizeBytes, sha256)
 
         return RecognitionModel(
             id = "nemotron-3.5-asr-streaming-0.6b-560ms",
@@ -409,6 +326,7 @@ object RecognitionModelCatalog {
             transcription = TranscriptionBehavior.LIVE,
             recognitionLanguages = "28 languages and Auto-detect",
             performanceClass = PerformanceClass.DEMANDING,
+            infoUrl = "https://huggingface.co/$repository",
             artifacts = listOf(
                 artifact("encoder.int8.onnx", 657_601_403, "012e9321373af99021415e0b0eb3ec827b4be3153be6f30d9b448fe65e896e68"),
                 artifact("decoder.int8.onnx", 14_978_075, "19f9c98fc6d0a2c33a65a43b36fdb2e914c26c0aa9764be3aebc502a1e982fb0"),
@@ -464,9 +382,9 @@ class RecognitionModelStore(
         }
     }
 
-    fun installedVersion(model: RecognitionModel, verifyHashes: Boolean = false): RecognitionModel? = synchronized(storageLock) {
+    fun isInstalled(model: RecognitionModel, verifyHashes: Boolean = false): Boolean = synchronized(storageLock) {
         recover(model)
-        return (listOf(model) + model.supportedOlderVersions).firstOrNull { isExactInstalled(it, verifyHashes) }
+        isExactInstalled(model, verifyHashes)
     }
 
     fun validateStaged(model: RecognitionModel): Boolean {
@@ -497,9 +415,6 @@ class RecognitionModelStore(
         backup.deleteRecursively()
     }
 
-    fun isInstalled(model: RecognitionModel, verifyHashes: Boolean = false): Boolean =
-        installedVersion(model, verifyHashes) != null
-
     private fun isExactInstalled(model: RecognitionModel, verifyHashes: Boolean = false): Boolean {
         val directory = modelDirectory(model)
         val marker = File(directory, model.completionMarker)
@@ -515,22 +430,14 @@ class RecognitionModelStore(
         return true
     }
 
-    fun completeInstall(model: RecognitionModel): Boolean {
-        val marker = File(modelDirectory(model), model.completionMarker)
-        marker.delete()
-        if (!artifactsValid(model, verifyHashes = true)) return false
-        marker.writeText("${model.id}@${model.version}")
-        return true
-    }
-
     fun invalidate(model: RecognitionModel) {
         val marker = File(modelDirectory(model), model.completionMarker)
         if (runCatching { marker.readText() }.getOrNull() == "${model.id}@${model.version}") marker.delete()
     }
 
-    fun select(model: RecognitionModel, updateSelection: () -> Unit) {
-        check(isInstalled(model)) { "${model.displayName} is not installed" }
-        updateSelection()
+    /** Makes the next check offer a repair if a file is wrong. Hashes without the lock: readiness checks run on the main thread. */
+    fun invalidateIfDamaged(model: RecognitionModel) {
+        if (!artifactsValid(model, verifyHashes = true)) invalidate(model)
     }
 
     suspend fun delete(
@@ -540,6 +447,7 @@ class RecognitionModelStore(
     ) {
         if (model.id == selectedModelId) throw SelectedModelDeletionException()
         releaseRuntime(model)
+        deletePartialDownloads(rootDirectory, model)
         check(modelDirectory(model).deleteRecursively()) {
             "Failed to delete ${model.displayName}"
         }

@@ -1,5 +1,9 @@
 package org.futo.voiceinput.recognition
 
+import org.futo.voiceinput.parakeet.OrukeetModel
+import org.futo.voiceinput.parakeet.ParakeetModel
+import org.futo.voiceinput.parakeet.ParakeetSlovakModel
+import org.futo.voiceinput.parakeet.ParakeetUltraModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -19,7 +23,6 @@ class RecognitionModelCatalogTest {
         val models = RecognitionModelCatalog.models
 
         assertEquals(13, RecognitionModelCatalog.cards.size)
-        assertEquals("orukeet-v0.1.0", RecognitionModelCatalog.defaultModel.id)
         assertTrue(models.isNotEmpty())
         models.forEach { model ->
             assertTrue(model.version.isNotBlank())
@@ -90,7 +93,6 @@ class RecognitionModelCatalogTest {
         assertTrue(model.artifacts.all { it.url.contains(model.version) })
         assertEquals(2_731_503_072L, model.artifacts.single { it.name == "encoder.int8.onnx.data" }.sizeBytes)
         assertEquals(listOf(model), RecognitionModelCatalog.cards.single { it.id == "cohere" }.models)
-        assertEquals("orukeet", RecognitionModelCatalog.defaultModel.runtimeId)
     }
 
     @Test
@@ -102,7 +104,7 @@ class RecognitionModelCatalogTest {
     }
 
     @Test
-    fun reduxUsesPackedWeightsWithItsOwnRuntimeAndPreservesDefault() {
+    fun reduxUsesPackedWeightsWithItsOwnRuntime() {
         val model = RecognitionModelCatalog.parakeetRedux
         assertEquals("parakeet_redux", model.runtimeId)
         assertEquals(null, model.variantId)
@@ -113,24 +115,24 @@ class RecognitionModelCatalogTest {
         val lifecycle = RecognitionModelLifecycle(RecognitionModelStore(temporaryFolder.root))
         assertEquals(model, lifecycle.readiness(RecognitionModelSelection("parakeet_redux"))?.model)
         assertFalse(lifecycle.readiness(RecognitionModelSelection("parakeet_redux"))!!.isReady)
-        assertEquals("orukeet", RecognitionModelCatalog.defaultModel.runtimeId)
     }
 
     @Test
     fun installIsMarkedOnlyAfterEveryArtifactValidates() {
         val modelPackage = testPackage()
         val store = RecognitionModelStore(temporaryFolder.root)
-        val packageDir = store.modelDirectory(modelPackage).apply { mkdirs() }
+        val staging = store.stagingDirectory(modelPackage).apply { mkdirs() }
 
-        assertFalse(store.completeInstall(modelPackage))
-        File(packageDir, "model.bin").writeText("no")
-        assertFalse(store.completeInstall(modelPackage))
-        File(packageDir, "model.bin").writeText("wrong")
-        assertFalse(store.completeInstall(modelPackage))
+        assertFalse(store.validateStaged(modelPackage))
+        File(staging, "model.bin").writeText("no")
+        assertFalse(store.validateStaged(modelPackage))
+        File(staging, "model.bin").writeText("wrong")
+        assertFalse(store.validateStaged(modelPackage))
+        assertFalse(File(staging, modelPackage.completionMarker).exists())
         assertFalse(store.isInstalled(modelPackage))
 
-        File(packageDir, "model.bin").writeText("valid")
-        assertTrue(store.completeInstall(modelPackage))
+        File(staging, "model.bin").writeText("valid")
+        install(store, modelPackage)
         assertTrue(store.isInstalled(modelPackage))
     }
 
@@ -139,9 +141,8 @@ class RecognitionModelCatalogTest {
         val modelPackage = testPackage()
         var released = false
         val store = RecognitionModelStore(temporaryFolder.root)
-        val packageDir = store.modelDirectory(modelPackage).apply { mkdirs() }
-        File(packageDir, "model.bin").writeText("valid")
-        assertTrue(store.completeInstall(modelPackage))
+        val packageDir = store.modelDirectory(modelPackage)
+        install(store, modelPackage)
 
         val selectedDeletion = runCatching {
             store.delete(modelPackage, selectedModelId = modelPackage.id) { released = true }
@@ -158,17 +159,16 @@ class RecognitionModelCatalogTest {
     fun selectionRequiresACompletedInstall() {
         val modelPackage = testPackage()
         val store = RecognitionModelStore(temporaryFolder.root)
+        val lifecycle = RecognitionModelLifecycle(store, listOf(modelPackage))
         var selected = false
 
         assertThrows(IllegalStateException::class.java) {
-            store.select(modelPackage) { selected = true }
+            lifecycle.select(modelPackage) { selected = true }
         }
         assertFalse(selected)
 
-        val packageDir = store.modelDirectory(modelPackage).apply { mkdirs() }
-        File(packageDir, "model.bin").writeText("valid")
-        assertTrue(store.completeInstall(modelPackage))
-        store.select(modelPackage) { selected = true }
+        install(store, modelPackage)
+        lifecycle.select(modelPackage) { selected = true }
         assertTrue(selected)
     }
 
@@ -186,7 +186,7 @@ class RecognitionModelCatalogTest {
 
         assertTrue(store.isInstalled(model))
         var selected = false
-        store.select(model) { selected = true }
+        RecognitionModelLifecycle(store).select(model) { selected = true }
         assertTrue(selected)
         val selectedDeletion = runCatching {
             store.delete(model, selectedModelId = model.id) {}
@@ -261,6 +261,93 @@ class RecognitionModelCatalogTest {
         File(packageDir, modelPackage.completionMarker).writeText("ok")
 
         assertFalse(store.isInstalled(modelPackage))
+    }
+
+    @Test
+    fun cardsKeepTheirOrderIdsAndTexts() {
+        val same: (RecognitionModel) -> Triple<String, String, TranscriptionBehavior> =
+            { Triple(it.displayName, it.description, it.transcription) }
+        val single = listOf(
+            "phonon-2" to RecognitionModelCatalog.phonon,
+            "whistle" to RecognitionModelCatalog.whistle,
+            "parakeet-redux" to RecognitionModelCatalog.parakeetRedux,
+            "parakeet-ultra" to ParakeetUltraModel.recognitionModel,
+            "parakeet-sk" to ParakeetSlovakModel.recognitionModel,
+            "orukeet" to OrukeetModel.recognitionModel,
+            "cohere" to RecognitionModelCatalog.cohereTranscribe
+        ).associate { (id, model) -> id to same(model) }
+        val texts = single + mapOf(
+            "asr4all" to Triple("ASR4ALL", "English text as you speak, with built-in text cleanup.", TranscriptionBehavior.LIVE),
+            "nemotron" to Triple("Nemotron", "NVIDIA live recognition through Sherpa-ONNX.", TranscriptionBehavior.LIVE),
+            "nemotron-multilingual" to Triple("Nemotron 3.5",
+                "Live multilingual dictation with Auto-detect and 28 selectable languages.", TranscriptionBehavior.LIVE),
+            "parakeet" to Triple("Parakeet TDT",
+                "Final-only multilingual NVIDIA recognition focused on accuracy.", TranscriptionBehavior.FINAL_ONLY),
+            "parakeet-unified" to Triple("Parakeet Unified",
+                "Buffered live English recognition that recomputes left context; choose Nemotron for lower-latency streaming.",
+                TranscriptionBehavior.BUFFERED_LIVE),
+            "whisper" to Triple("Whisper (legacy)",
+                "Legacy English and multilingual recognition that returns text after recording stops.",
+                TranscriptionBehavior.FINAL_ONLY)
+        )
+        assertEquals(
+            listOf("phonon-2", "whistle", "asr4all", "parakeet-redux", "nemotron", "nemotron-multilingual", "parakeet",
+                "parakeet-ultra", "parakeet-sk", "orukeet", "parakeet-unified", "cohere", "whisper"),
+            RecognitionModelCatalog.cards.map { it.id }
+        )
+        RecognitionModelCatalog.cards.forEach { card ->
+            assertEquals(card.id, texts[card.id], Triple(card.displayName, card.description, card.transcription))
+            assertTrue(card.id, card.models.all { it.runtimeId == card.runtimeId })
+        }
+    }
+
+    @Test
+    fun engineFactsMatchTheFormerIdLists() {
+        RecognitionModelCatalog.models.forEach { model ->
+            assertEquals(model.id, model.runtimeId in setOf(
+                "parakeet", "orukeet", "parakeet_ultra", "parakeet_sk", "parakeet_redux", "whistle"
+            ), model.detectsLanguage)
+            assertEquals(model.id, model.runtimeId in setOf("asr4all", "nemotron", "parakeet_unified"),
+                model.transcription != TranscriptionBehavior.FINAL_ONLY)
+            assertEquals(model.id, when (model.runtimeId) {
+                "nemotron" -> if (model.variantId == "multilingual")
+                    "https://huggingface.co/csukuangfj2/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11"
+                else "https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b"
+                "parakeet" -> "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3"
+                "orukeet" -> "https://huggingface.co/oruk/orukeet"
+                "parakeet_ultra" -> "https://huggingface.co/moondream/parakeet-ultra"
+                "parakeet_sk" -> "https://huggingface.co/kinit/parakeet-tdt-0.6b-v3-sk"
+                "parakeet_redux" -> "https://huggingface.co/moondream/parakeet-redux"
+                "phonon" -> "https://www.fermionresearch.com/models/phonon-2/"
+                "whistle" -> "https://huggingface.co/Cactus-Compute/whistle"
+                "parakeet_unified" ->
+                    "https://huggingface.co/csukuangfj2/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-streaming-560ms"
+                "cohere" -> "https://huggingface.co/CohereLabs/cohere-transcribe-03-2026"
+                else -> "https://huggingface.co/futo-org/${model.id}"
+            }, model.infoUrl)
+        }
+    }
+
+    @Test
+    fun huggingFaceAddressesStayPinned() {
+        fun first(model: RecognitionModel) = model.artifacts.first().url
+        assertEquals("https://huggingface.co/twmht/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/" +
+            "1247204e1cc87d84abf1c9a5e45c1caee15b314a/encoder.int8.onnx?download=true", first(ParakeetModel.recognitionModel))
+        assertEquals("https://huggingface.co/csukuangfj2/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-streaming-560ms/resolve/" +
+            "7551fd26fc810cc1e4e043e608db4d13b59be31e/encoder.int8.onnx?download=true",
+            first(RecognitionModelCatalog.parakeetUnified))
+        assertEquals("https://huggingface.co/csukuangfj2/sherpa-onnx-cohere-transcribe-14-lang-int8-2026-04-01/resolve/" +
+            "156a470cf08eefe706a0004f3c52d9ee567ca7a0/encoder.int8.onnx?download=true",
+            first(RecognitionModelCatalog.cohereTranscribe))
+        assertEquals("https://huggingface.co/csukuangfj2/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11/resolve/" +
+            "ab43d895f5985b1bbab8b6eac8607fcdc05343f3/encoder.int8.onnx?download=true",
+            first(RecognitionModelCatalog.nemotronMultilingual))
+    }
+
+    private fun install(store: RecognitionModelStore, model: RecognitionModel) {
+        File(store.stagingDirectory(model).apply { mkdirs() }, "model.bin").writeText("valid")
+        assertTrue(store.validateStaged(model))
+        store.activateStaged(model)
     }
 
     private fun testPackage() = RecognitionModel(

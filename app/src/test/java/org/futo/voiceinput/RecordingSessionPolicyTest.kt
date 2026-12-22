@@ -19,8 +19,8 @@ class RecordingSessionPolicyTest {
 
     @Test
     fun recorderInitializationRetriesAreBounded() {
-        assertTrue(RecordingSessionPolicy.shouldRetryRecorderInitialization(32))
-        assertFalse(RecordingSessionPolicy.shouldRetryRecorderInitialization(33))
+        assertTrue(RecordingSessionPolicy.shouldRetryRecorderInitialization(1))
+        assertFalse(RecordingSessionPolicy.shouldRetryRecorderInitialization(2))
     }
 
     @Test

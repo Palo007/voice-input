@@ -7,17 +7,10 @@ import org.futo.voiceinput.cohere.CohereBackend
 import org.futo.voiceinput.nemotron.SherpaStreamingBackend
 import org.futo.voiceinput.nemotron.nemotronModelDirectory
 import org.futo.voiceinput.nemotron.toNemotronProfile
-import org.futo.voiceinput.parakeet.ParakeetBackend
-import org.futo.voiceinput.parakeet.orukeetBackend
-import org.futo.voiceinput.parakeet.parakeetSlovakBackend
-import org.futo.voiceinput.parakeet.parakeetUltraBackend
+import org.futo.voiceinput.parakeet.OFFLINE_PARAKEET_BACKENDS
 import org.futo.voiceinput.parakeet.parakeetUnifiedBackend
 
-internal fun RecognitionModel.selection() = RecognitionModelSelection(
-    runtimeId = runtimeId,
-    nemotronVariantId = variantId.takeIf { runtimeId == "nemotron" },
-    asr4allVariantId = variantId.takeIf { runtimeId == "asr4all" }
-)
+internal fun RecognitionModel.selection() = RecognitionModelSelection(runtimeId, variantId)
 
 /** Constructs independent managed runtimes; warm leasing and selection changes belong to callers. */
 internal fun managedRecognitionBackend(
@@ -25,22 +18,16 @@ internal fun managedRecognitionBackend(
     selection: RecognitionModelSelection,
     languageOverride: String? = null
 ): SpeechBackend = when (selection.runtimeId) {
-    "parakeet" -> ParakeetBackend()
-    "orukeet" -> orukeetBackend()
-    "parakeet_ultra" -> parakeetUltraBackend()
-    "parakeet_sk" -> parakeetSlovakBackend()
+    in OFFLINE_PARAKEET_BACKENDS -> OFFLINE_PARAKEET_BACKENDS.getValue(selection.runtimeId)()
     "parakeet_unified" -> parakeetUnifiedBackend()
     "parakeet_redux" -> org.futo.voiceinput.redux.ReduxBackend()
     "phonon" -> org.futo.voiceinput.phonon.PhononBackend()
     "whistle" -> org.futo.voiceinput.whistle.WhistleBackend()
     "cohere" -> CohereBackend(languageOverride = languageOverride)
     "nemotron" -> SherpaStreamingBackend(
-        modelDirectory = { selectedContext ->
-            selection.nemotronVariantId?.let { selectedContext.nemotronModelDirectory(it.toNemotronProfile()) }
-                ?: selectedContext.nemotronModelDirectory()
-        },
+        modelDirectory = { it.nemotronModelDirectory(requireNotNull(selection.variantId).toNemotronProfile()) },
         languageOverride = languageOverride
     )
-    "asr4all" -> asr4allBackend(context, selection.asr4allVariantId ?: "m")
+    "asr4all" -> asr4allBackend(context, selection.variantId ?: "m")
     else -> error("Unsupported recognition runtime")
 }

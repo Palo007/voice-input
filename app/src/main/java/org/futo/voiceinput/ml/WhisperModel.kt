@@ -47,8 +47,7 @@ enum class RunState {
     StartedDecoding,
     Streaming,
     CatchingUp,
-    SwitchingModel,
-    OOMError
+    SwitchingModel
 }
 
 @Throws(IOException::class)

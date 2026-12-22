@@ -20,7 +20,7 @@ class WhistleBackend : SpeechBackend {
     override suspend fun load(context: Context) = withContext(Dispatchers.IO) {
         mutex.withLock {
             val store = RecognitionModelStore(context.filesDir)
-            check(store.isInstalled(WhistleModel.model, verifyHashes = true)) { "Whistle is not installed or needs repair" }
+            check(store.isInstalled(WhistleModel.model)) { "Whistle is not installed or needs repair" }
             val executable = File(context.applicationInfo.nativeLibraryDir, "libwhistle_runner.so")
             check(executable.canExecute()) { "Whistle runtime is unavailable" }
             runner = executable

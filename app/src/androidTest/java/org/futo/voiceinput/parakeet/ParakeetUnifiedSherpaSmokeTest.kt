@@ -3,6 +3,8 @@ package org.futo.voiceinput.parakeet
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
+import org.futo.voiceinput.recognition.RecognitionModelCatalog
+import org.futo.voiceinput.recognition.RecognitionModelStore
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -18,7 +20,9 @@ class ParakeetUnifiedSherpaSmokeTest {
     @Test
     fun downloadedModelStreamsKnownAudioSample() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        assumeTrue(context.isParakeetUnifiedModelDownloaded(verifyHashes = true))
+        assumeTrue(RecognitionModelStore(context.filesDir).isInstalled(
+            RecognitionModelCatalog.parakeetUnified, verifyHashes = true
+        ))
         val bytes = context.assets.open("jfk.wav").use { it.readBytes() }
         val pcm = ByteBuffer.wrap(bytes, JFK_WAV_DATA_OFFSET, bytes.size - JFK_WAV_DATA_OFFSET)
             .order(ByteOrder.LITTLE_ENDIAN)
