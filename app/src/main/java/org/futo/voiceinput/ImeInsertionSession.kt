@@ -1,6 +1,7 @@
 package org.futo.voiceinput
 
 import org.futo.voiceinput.commands.DictationFormatter
+import org.futo.voiceinput.commands.FieldKind
 import org.futo.voiceinput.commands.FieldProfile
 import org.futo.voiceinput.commands.LastDictationMemory
 import org.futo.voiceinput.commands.VoiceCommandOptions
@@ -10,14 +11,14 @@ internal interface InsertionEditor {
     fun snapshot(): InsertionSnapshot?
     fun replace(text: String, composing: Boolean): Boolean
     fun finishComposition(): Boolean
-    /** Up to [max] UTF-16 units before the cursor, or null when the editor cannot say. */
-    fun textBeforeCursor(max: Int): String?
     /** Deletes [deleteBefore] units before the cursor, then commits [insert] over the selection, as one edit. */
     fun edit(deleteBefore: Int, insert: String): Boolean
     /** Replaces absolute [start] until [end] with [text], then puts the cursor at absolute [cursor], as one edit. */
     fun replaceRange(start: Int, end: Int, text: String, cursor: Int): Boolean
     /** Moves the cursor one character back or [forward], as an arrow key does. */
     fun moveCursor(forward: Boolean): Boolean = false
+    /** Makes existing text from absolute [start] until [end] the composing text, without changing it. */
+    fun composeRange(start: Int, end: Int): Boolean = false
 }
 
 internal class InsertionSnapshot(
@@ -54,14 +55,17 @@ internal class ImeInputSessionLifecycle(
     private var needsInitialization = true
 
     fun startInput(key: ImeEditorKey, connection: Any?, restarting: Boolean) {
-        if (!restarting || editorKey != key || this.connection !== connection) cancel()
+        // A restart of the same field may bring a new connection; startView then checks the field.
+        if (!restarting || editorKey != key) {
+            cancel()
+            this.connection = connection
+        }
         editorKey = key
-        this.connection = connection
     }
 
     fun startView(connection: Any?, editor: InsertionEditor?, automaticSpacing: Boolean,
         formatting: InsertionFormatting? = null): Boolean {
-        if (this.connection !== connection) cancel()
+        if (this.connection !== connection && insertion?.rebind(editor) != true) cancel()
         this.connection = connection
         if (!needsInitialization) return false
         insertion = editor?.let { ImeInsertionSession(it, automaticSpacing, formatting, freezeLiveText) }
@@ -89,7 +93,7 @@ internal class ImeInputSessionLifecycle(
 
 /** One utterance in one input connection, independent of the input view's lifetime. */
 internal class ImeInsertionSession(
-    private val editor: InsertionEditor,
+    private var editor: InsertionEditor,
     private val automaticSpacing: Boolean = true,
     private val formatting: InsertionFormatting? = null,
     /**
@@ -103,16 +107,16 @@ internal class ImeInsertionSession(
     private var started = false
     private var composingStart = -1
     private var composingText: String? = null
-    /** Selection updates our own writes will cause; editors may report them after a newer write. */
-    private data class Ack(val selectionStart: Int, val selectionEnd: Int, val candidatesStart: Int, val candidatesEnd: Int) {
-        constructor(cursor: Int, candidatesStart: Int, candidatesEnd: Int) : this(cursor, cursor, candidatesStart, candidatesEnd)
-    }
-    private val pendingAcks = mutableListOf<Ack>()
-    /** Absolute cursor after the last edit while no live text composes; null when unknown. */
-    private var editCursor: Int? = null
+    /**
+     * What the recognizer sent for the live text in the field, while its later results still start
+     * with it. Set without [composingText]: the user moved the cursor and the text could not be frozen.
+     */
+    private var liveRaw: String? = null
+    private var pronounI = true
 
-    /** Text of this dictation is already in the field, live or committed by an editing button. */
-    val holdsText: Boolean get() = composingText != null || editCursor != null
+    /** Live text of this dictation has reached the field. */
+    var holdsText = false
+        private set
 
     /** [language] selects the voice-command phrases; see [InsertionFormatting]. */
     fun partial(text: String, language: String? = null): Boolean = deliver(text, composing = true, language)
@@ -125,8 +129,19 @@ internal class ImeInsertionSession(
         if (composingText != null) editor.finishComposition()
         active = false
         composingText = null
-        editCursor = null
-        pendingAcks.clear()
+    }
+
+    /**
+     * Continues on [newEditor], a new connection to the same field. Only live text that is still in
+     * place with the cursor behind it proves that it is the same field; otherwise returns false.
+     */
+    fun rebind(newEditor: InsertionEditor?): Boolean {
+        val length = composingText?.length ?: return false
+        if (!active || newEditor?.snapshot()?.let(::ownsComposition) != true) return false
+        // The app ended the composition together with the old connection.
+        if (!newEditor.composeRange(composingStart, composingStart + length)) return false
+        editor = newEditor
+        return true
     }
 
     /**
@@ -137,121 +152,96 @@ internal class ImeInsertionSession(
      * the cursor, and dictation goes on from there.
      */
     fun edit(edit: DictationEdit, committed: () -> Unit): Boolean {
-        val previous = composingText
-        val owned = previous != null && editor.snapshot()?.let(::ownsComposition) == true
         // Also clears a stale composing span from an earlier IME, which some editors skip when deleting.
         if (!editor.finishComposition()) return false
         started = true
         // The field changed by hand; "delete that" must not remove an earlier dictation now.
         formatting?.memory?.forget()
-        if (previous != null) {
-            if (active && owned) addAck(Ack(composingStart + previous.length, -1, -1))
-            composingText = null
-        }
+        composingText = null
+        liveRaw = null
         committed()
-        editCursor = null
         // The editor moves the cursor; later live text goes in wherever it ends up.
         if (edit is DictationEdit.MoveCursor) return editor.moveCursor(edit.forward)
         val snapshot = editor.snapshot() ?: return false
         val start = minOf(snapshot.selectionStart, snapshot.selectionEnd)
-        // Live text is committed even when the edit then changes nothing, so a cursor move by the
-        // user must still end ownership from here on.
-        if (snapshot.offset >= 0 && start == maxOf(snapshot.selectionStart, snapshot.selectionEnd)) {
-            editCursor = snapshot.offset + start
-        }
+        val end = maxOf(snapshot.selectionStart, snapshot.selectionEnd)
         if (edit == DictationEdit.Lowercase) return lowercase(snapshot, start)
-        val plan = if (start != maxOf(snapshot.selectionStart, snapshot.selectionEnd)) {
-            // Even an empty replacement removes the selection.
-            DictationEditPlan(0, DictationEditing.selectionReplacement(edit))
-        } else {
-            DictationEditing.plan(editor.textBeforeCursor(DictationEditing.contextChars(edit)) ?: return false, edit)
-                .also { if (it.isNoop) return true }
-        }
-        if (!editor.edit(plan.deleteBefore, plan.insert)) return false
-        if (snapshot.offset >= 0) {
-            val cursor = snapshot.offset + start - plan.deleteBefore + plan.insert.length
-            addAck(Ack(cursor, -1, -1))
-            editCursor = cursor
-        }
-        return true
+        // Even an empty replacement removes the selection.
+        if (start != end) return editor.edit(0, DictationEditing.selectionReplacement(edit))
+        val before = snapshot.text.substring(0, start)
+        val plan = DictationEditing.plan(before.takeLast(DictationEditing.contextChars(edit)), edit)
+        if (plan.isNoop) return true
+        // "." replaces a space before the cursor; the space then goes behind it when a word follows.
+        val space = edit == DictationEdit.Period && automaticSpacing && before.lastOrNull()?.isWhitespace() == true &&
+            plan.deleteBefore > 0 && needsSpace(".", snapshot.text.substring(end))
+        return editor.edit(plan.deleteBefore, if (space) plan.insert + " " else plan.insert)
     }
 
     /** Changes only the one letter where offsets are known, so links or mentions in between survive. */
     private fun lowercase(snapshot: InsertionSnapshot, start: Int): Boolean {
         // A selection is left alone: there is no obvious letter to change.
         if (start != maxOf(snapshot.selectionStart, snapshot.selectionEnd)) return true
-        val before = editor.textBeforeCursor(DictationEditing.LOWERCASE_CONTEXT_CHARS) ?: return false
+        val before = snapshot.text.substring(0, start).takeLast(DictationEditing.LOWERCASE_CONTEXT_CHARS)
         if (snapshot.offset < 0) {
             // Without offsets the text from the letter is rewritten, which drops links and
             // formatting in it, so only nearby letters are changed.
-            val plan = DictationEditing.plan(before, DictationEdit.Lowercase)
+            val plan = DictationEditing.plan(before, DictationEdit.Lowercase, pronounI)
             if (plan.isNoop || plan.deleteBefore > DictationEditing.CONTEXT_CHARS) return true
             return editor.edit(plan.deleteBefore, plan.insert)
         }
-        val target = DictationEditing.lowercaseTarget(before) ?: return true
+        val target = DictationEditing.lowercaseTarget(before, pronounI) ?: return true
         val cursor = snapshot.offset + start
         val from = cursor - target.distance
         val after = cursor + target.text.length - target.length
-        if (!editor.replaceRange(from, from + target.length, target.text, after)) return false
-        // Editors may report each step of the batch.
-        addAck(Ack(from, from + target.length, -1, -1))
-        addAck(Ack(from + target.text.length, -1, -1))
-        addAck(Ack(after, -1, -1))
-        editCursor = after
-        return true
-    }
-
-    private fun addAck(ack: Ack) {
-        if (pendingAcks.lastOrNull() == ack) return
-        pendingAcks.add(ack)
-        // Editors that batch notifications never report some writes; keep only recent ones.
-        if (pendingAcks.size > MAX_PENDING_ACKS) pendingAcks.removeAt(0)
+        return editor.replaceRange(from, from + target.length, target.text, after)
     }
 
     fun selectionChanged(start: Int, end: Int, candidatesStart: Int, candidatesEnd: Int) {
         if (!active) return
-        val previous = composingText
-        if (previous == null) {
-            // After an edit the next live text goes in at the cursor, so a cursor move by the user
-            // ends ownership just as it does while live text composes.
-            val cursor = editCursor ?: return
-            val pending = pendingAcks.indexOf(Ack(start, end, candidatesStart, candidatesEnd))
-            if (pending >= 0) pendingAcks.subList(0, pending + 1).clear()
-            else if (start != cursor || end != cursor || candidatesStart != -1 || candidatesEnd != -1) userMoved()
-            return
+        val length = composingText?.length ?: return
+        val composingEnd = composingStart + length
+        if (start == end && end == composingEnd) {
+            if (candidatesStart == composingStart && candidatesEnd == composingEnd) return
+            // The composition is gone although text and cursor are unchanged; a snapshot cannot show that.
+            if (candidatesStart == -1 && candidatesEnd == -1) return userMoved()
         }
-        val pending = pendingAcks.indexOf(Ack(start, end, candidatesStart, candidatesEnd))
-        val current = start == end && candidatesStart == composingStart && candidatesEnd == end &&
-            end == composingStart + previous.length
-        if (current || pending >= 0) {
-            // Editor notifications may acknowledge earlier successful writes (including edits that
-            // committed earlier live text) after a newer one.
-            if (pending >= 0) pendingAcks.subList(0, pending + 1).clear()
-        } else {
-            userMoved()
-        }
+        // Late reports of our own earlier writes end up here too: the field itself decides.
+        val snapshot = editor.snapshot() ?: return
+        if (snapshot.offset >= 0 && !ownsComposition(snapshot)) userMoved()
     }
 
     /**
-     * The user moved the cursor or edited the field. Live text is committed where it stands and,
-     * when the recognizer can stop resending it, dictation goes on at the new cursor. Otherwise
-     * this session ends, as later results would repeat the committed text.
+     * The user moved the cursor or edited the field. Live text is committed where it stands.
+     * When the recognizer can stop resending it, dictation goes on at the new cursor; otherwise
+     * only the final result goes on there, see [finishAfterMove].
      */
-    private fun userMoved(): Boolean {
-        if (composingText != null && !editor.finishComposition()) {
+    private fun userMoved() {
+        if (!editor.finishComposition()) {
             active = false
-            return false
+            return
         }
         composingText = null
-        editCursor = null
-        pendingAcks.clear()
-        if (!freezeLiveText()) {
-            active = false
-            return false
-        }
+        if (freezeLiveText()) liveRaw = null
         // The field changed by hand; "delete that" must not remove an earlier dictation now.
         formatting?.memory?.forget()
-        return true
+    }
+
+    /**
+     * The final result repeats live text that was committed when the user moved on: only what
+     * follows it goes in, at the cursor. Refused when the result does not start with that text, and
+     * in number, phone and password fields, where half of a value could be wrong unnoticed.
+     */
+    private fun finishAfterMove(live: String, text: String, language: String?): Boolean {
+        if (composingText != null) userMoved()
+        val result = text.trim()
+        val rest = result.removePrefix(live.trim())
+        val continues = active && result.startsWith(live.trim()) && (rest.isEmpty() || rest[0].isWhitespace()) &&
+            formatting?.field?.kind in setOf(null, FieldKind.Text, FieldKind.Email, FieldKind.Url)
+        liveRaw = null
+        val delivered = continues && (rest.isEmpty() || deliver(rest.trim(), composing = false, language))
+        // Never a second try: the live text is no longer known.
+        active = false
+        return delivered
     }
 
     private fun deliver(text: String, composing: Boolean, language: String?): Boolean {
@@ -261,23 +251,27 @@ internal class ImeInsertionSession(
             if (!editor.finishComposition()) return false
             started = true
         }
+        if (language != null) pronounI = !DictationFormatter.isSlovak(language)
+        val live = liveRaw
+        // Later live text would repeat what is already committed.
+        if (composing && live != null && composingText == null) return false
         val snapshot = editor.snapshot() ?: return false
         val previous = composingText
         // A blank interim hypothesis must not erase the user's selection or the last partial.
         if (composing && text.isBlank()) return true
         // Without absolute selection offsets we cannot safely replace a later partial.
         if (composing && snapshot.offset < 0) return false
+        if (live != null && !ownsComposition(snapshot)) {
+            if (!composing) return finishAfterMove(live, text, language)
+            // After a freeze, live text not yet accepted is sent again and goes in at the new cursor.
+            userMoved()
+            return false
+        }
         val from = if (previous == null) minOf(snapshot.selectionStart, snapshot.selectionEnd)
             else composingStart - snapshot.offset
         val to = if (previous == null) maxOf(snapshot.selectionStart, snapshot.selectionEnd)
             else from + previous.length
         if (from !in 0..snapshot.text.length || to !in from..snapshot.text.length) return false
-        if (previous != null && !ownsComposition(snapshot)) {
-            // Live text not yet accepted is sent again after the freeze, at the new cursor. A final
-            // result already holds the committed text, so it cannot go on.
-            if (!composing || !userMoved()) active = false
-            return false
-        }
         // Formatting sees only the field text before the insertion point; it never leaves this method.
         val formatted = formatting?.let {
             DictationFormatter.format(text, snapshot.text.substring(0, from), it.field, it.options(), language,
@@ -296,10 +290,9 @@ internal class ImeInsertionSession(
         }
         val spaced = if (output.isNotEmpty() && automaticSpacing &&
             language?.substringBefore('-') !in setOf("zh", "ja", "th", "lo", "km", "my")) {
-            val before = if (start > 0) snapshot.text.codePointBefore(start) else -1
-            val after = if (to < snapshot.text.length) snapshot.text.codePointAt(to) else -1
-            (if (needsSpace(before, output.codePointAt(0))) " " else "") + output +
-                (if (needsSpace(output.codePointBefore(output.length), after)) " " else "")
+            val before = snapshot.text.substring(0, start)
+            (if (needsSpace(before, output)) " " else "") + output +
+                (if (needsSpace(before + output, snapshot.text.substring(to))) " " else "")
         } else output
         if (composing && spaced == previous) return true
         // An empty composing span is not kept by editors, which would look like a lost composition.
@@ -322,8 +315,8 @@ internal class ImeInsertionSession(
         if (composing) {
             composingStart = snapshot.offset + from
             composingText = spaced
-            editCursor = null
-            addAck(Ack(composingStart + spaced.length, composingStart, composingStart + spaced.length))
+            liveRaw = text
+            holdsText = true
         } else {
             active = false
             composingText = null
@@ -340,20 +333,35 @@ internal class ImeInsertionSession(
             snapshot.selectionEnd == to && snapshot.text.substring(from, to) == previous
     }
 
-    private companion object {
-        const val MAX_PENDING_ACKS = 256
-    }
-
-    private fun needsSpace(left: Int, right: Int): Boolean {
-        if (left < 0 || right < 0) return false
+    /** Whether a space belongs between [before] and [after], which follows it directly. */
+    private fun needsSpace(before: String, after: String): Boolean {
+        if (before.isEmpty() || after.isEmpty()) return false
+        val left = before.codePointBefore(before.length)
+        val right = after.codePointAt(0)
         val unspaced = setOf(Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA,
             Character.UnicodeScript.KATAKANA, Character.UnicodeScript.THAI,
             Character.UnicodeScript.LAO, Character.UnicodeScript.KHMER, Character.UnicodeScript.MYANMAR)
         if (Character.UnicodeScript.of(left) in unspaced || Character.UnicodeScript.of(right) in unspaced) return false
-        val leftWord = Character.isLetterOrDigit(left) || left.toChar() in ".,!?;:" ||
-            Character.getType(left) in setOf(Character.END_PUNCTUATION.toInt(), Character.FINAL_QUOTE_PUNCTUATION.toInt())
+        val leftWord = Character.isLetterOrDigit(left) || left in SPACED_MARKS || left in SKIN_TONES ||
+            Character.getType(left) in setOf(Character.END_PUNCTUATION.toInt(),
+                Character.FINAL_QUOTE_PUNCTUATION.toInt(), Character.OTHER_SYMBOL.toInt()) ||
+            (Character.getType(left) == Character.CURRENCY_SYMBOL.toInt() && Character.isLetter(right)) ||
+            (left == HIGH_QUOTE.code && closesQuote(before.dropLast(1)))
         val rightWord = Character.isLetterOrDigit(right) ||
-            Character.getType(right) in setOf(Character.START_PUNCTUATION.toInt(), Character.INITIAL_QUOTE_PUNCTUATION.toInt())
+            (Character.getType(right) in setOf(Character.START_PUNCTUATION.toInt(), Character.INITIAL_QUOTE_PUNCTUATION.toInt()) &&
+                !(right == HIGH_QUOTE.code && closesQuote(before)))
         return leftWord && rightWord
+    }
+
+    /** A high quote after [before] closes a Slovak quotation (low quote first); in English it opens one. */
+    private fun closesQuote(before: String): Boolean =
+        before.lastOrNull { it == LOW_QUOTE || it == HIGH_QUOTE } == LOW_QUOTE
+
+    private companion object {
+        const val LOW_QUOTE = '\u201E'
+        const val HIGH_QUOTE = '\u201C'
+        /** Punctuation a word follows with a space, and the variation selector that ends many emoji. */
+        val SPACED_MARKS = ".,!?;:%\u2030\u2026\uFE0F".map { it.code }.toSet()
+        val SKIN_TONES = 0x1F3FB..0x1F3FF
     }
 }

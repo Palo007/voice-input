@@ -29,8 +29,8 @@ object DictationFormatter {
         language: String?, final: Boolean, previousDictation: String? = null
     ): FormattedInsertion = when (field.kind) {
         FieldKind.Text -> prose(text, before, field, options, language, final, previousDictation)
-        FieldKind.Email -> FormattedInsertion(address(text.lowercase(Locale.ROOT), language, email = true))
-        FieldKind.Url -> FormattedInsertion(address(text, language, email = false).let(::lowercaseFirst))
+        FieldKind.Email -> FormattedInsertion(email(text.lowercase(Locale.ROOT), language))
+        FieldKind.Url -> FormattedInsertion(url(text, language))
         FieldKind.Number -> FormattedInsertion(number(text, language, field))
         FieldKind.Phone -> FormattedInsertion(phone(text, language))
         FieldKind.DateTime, FieldKind.Password -> FormattedInsertion(text)
@@ -44,7 +44,7 @@ object DictationFormatter {
         language: String?, final: Boolean, previousDictation: String?
     ): FormattedInsertion {
         val destructive = options.destructive && !field.isPrivate
-        val pieces = if (options.enabled && field.acceptsCommands) {
+        val pieces = if (options.enabled) {
             VoiceCommandParser.parse(text, VoiceCommandPhrases.forLanguage(language).with(options.mappings), destructive)
         } else listOf(DictationPiece.Text(text.trim()))
 
@@ -53,18 +53,12 @@ object DictationFormatter {
         val typed = mutableListOf<IntRange>()
         var attach = Attach.None
         var nextCase = Case.Keep
-        var afterCommand = false
         var deletePrevious = false
         for (piece in pieces) {
             when (piece) {
                 is DictationPiece.Text -> {
-                    // Punctuation the recognizer put after a command word belongs to the command.
-                    var chunk = if (afterCommand) piece.text.trimStart { it in RECOGNIZER_PUNCTUATION || it.isWhitespace() }
-                        else piece.text
-                    chunk = chunk.trim()
-                    afterCommand = false
-                    if (chunk.isEmpty()) continue
-                    chunk = applyCase(chunk, nextCase)
+                    if (piece.text.isEmpty()) continue
+                    val chunk = applyCase(piece.text, nextCase, language)
                     nextCase = Case.Keep
                     if (out.isNotEmpty() && out.last() != '\n' && !out.last().isWhitespace()) out.append(' ')
                     out.append(chunk)
@@ -84,11 +78,9 @@ object DictationFormatter {
                     }
                     typed += out.length until out.length + piece.text.length
                     out.append(piece.text).append(piece.trailing)
-                    afterCommand = !word
                     nextCase = Case.Keep
                 }
                 is DictationPiece.Command -> {
-                    afterCommand = true
                     when (val command = piece.command) {
                         VoiceCommand.Comma, VoiceCommand.Period, VoiceCommand.QuestionMark,
                         VoiceCommand.ExclamationMark, VoiceCommand.Colon -> {
@@ -100,7 +92,9 @@ object DictationFormatter {
                                 out.setLength(out.length - 1)
                             }
                             out.append(mark)
-                            nextCase = if (mark in SENTENCE_END) Case.Upper else Case.Lower
+                            // Without a sentence end at the command, a capital after it may be a name.
+                            nextCase = if (mark in SENTENCE_END) Case.Upper
+                                else if (piece.endsSentence) Case.Lower else Case.Keep
                         }
                         VoiceCommand.NewLine, VoiceCommand.NewParagraph -> {
                             // A single-line field has no line breaks; the editor action is not sent.
@@ -111,11 +105,12 @@ object DictationFormatter {
                             nextCase = Case.Upper
                         }
                         VoiceCommand.DeleteThat -> {
-                            if (out.isBlank()) deletePrevious = true else removeLastSentence(out)
+                            if (out.isEmpty()) deletePrevious = true else removeLastSentence(out)
+                            if (out.isEmpty()) attach = Attach.None
                             nextCase = Case.Keep
                         }
                         VoiceCommand.UndoDictation -> {
-                            if (out.isBlank()) deletePrevious = true
+                            if (out.isEmpty()) deletePrevious = true
                             out.clear()
                             attach = Attach.None
                             nextCase = Case.Keep
@@ -153,7 +148,7 @@ object DictationFormatter {
             // A capital after text that continues a sentence is kept: it may be a name.
             val first = result.indexOfFirst { it.isLetterOrDigit() }
             if (sentenceStart && field.capitalization == FieldCapitalization.Sentences &&
-                typed.none { first in it }) result = applyCase(result, Case.Upper)
+                typed.none { first in it }) result = applyCase(result, Case.Upper, language)
         }
         result = when (field.capitalization) {
             FieldCapitalization.Characters -> uppercaseExcept(result, typed)
@@ -176,9 +171,13 @@ object DictationFormatter {
         while (out.isNotEmpty() && out.last().isWhitespace() && out.last() != '\n') out.setLength(out.length - 1)
     }
 
-    /** Removes the last sentence; the end of the sentence before it stays. */
+    /** Removes the last sentence, or line breaks after it; the end of the sentence before it stays. */
     private fun removeLastSentence(out: StringBuilder) {
         trimTrailingSpaces(out)
+        if (out.endsWith('\n')) {
+            out.setLength(out.trimEnd('\n').length)
+            return
+        }
         var end = out.length
         while (end > 0 && out[end - 1] in SENTENCE_END) end--
         var cut = end
@@ -193,7 +192,10 @@ object DictationFormatter {
         if (!text[at].isWhitespace()) return false
         var mark = at - 1
         while (mark >= 0 && text[mark] in CLOSERS) mark--
-        return mark >= 0 && text[mark] in SENTENCE_END
+        if (mark < 0 || text[mark] !in SENTENCE_END) return false
+        // A dot before a small word belongs to a date or an abbreviation ("5. mája", "napr. mlieko").
+        val next = text.substring(at).trimStart().takeWhile { !it.isWhitespace() }.trim { !it.isLetterOrDigit() }
+        return text[mark] != '.' || next.isEmpty() || !next.all { it.isLowerCase() || it in WORD_JOINERS }
     }
 
     private const val CLOSERS = "\"'\u2019\u201C\u201D)]"
@@ -202,7 +204,7 @@ object DictationFormatter {
      * Upper: capitalize a first word that has no capitals ("iPhone" is kept).
      * Lower: lowercase a plainly capitalized first word ("I", "USA", "O'Brien" are kept).
      */
-    private fun applyCase(text: String, case: Case): String {
+    private fun applyCase(text: String, case: Case, language: String?): String {
         if (case == Case.Keep) return text
         val first = text.indexOfFirst { it.isLetterOrDigit() }
         if (first < 0) return text
@@ -211,7 +213,7 @@ object DictationFormatter {
                 (text[end] in WORD_JOINERS && end + 1 < text.length && text[end + 1].isLetter()))) end++
         val word = text.substring(first, end)
         val change = if (case == Case.Upper) word.none { it.isUpperCase() || it.isTitleCase() }
-            else DictationEditing.isPlainCapitalized(word)
+            else DictationEditing.isPlainCapitalized(word, pronounI = !isSlovak(language))
         if (!change) return text
         val letter = text.substring(first, first + 1)
         return text.substring(0, first) +
@@ -260,40 +262,53 @@ object DictationFormatter {
             "tri" to "3", "štyri" to "4", "päť" to "5", "šesť" to "6", "sedem" to "7", "osem" to "8",
             "deväť" to "9", "mínus" to "-", "plus" to "+", "hviezdička" to "*", "mriežka" to "#"))
 
+    fun isSlovak(language: String?): Boolean = VoiceCommandPhrases.forLanguage(language).tag == "sk"
+
     private fun words(language: String?, table: Map<String, Map<String, String>>): Map<String, String> =
         table[VoiceCommandPhrases.forLanguage(language).tag] ?: emptyMap()
 
+    private fun tokens(text: String): List<String> = text.trim().split(Regex("\\s+"))
+
+    private fun core(token: String): String = token.trim { !it.isLetterOrDigit() }.lowercase(Locale.ROOT)
+
     /** Replaces whole spoken words from [map], keeping other tokens, and joins without spaces. */
     private fun spokenSymbols(text: String, map: Map<String, String>): String =
-        text.trim().split(Regex("\\s+")).joinToString("") { token ->
-            val core = token.trim { !it.isLetterOrDigit() }.lowercase(Locale.ROOT)
-            map[core] ?: token
-        }
+        tokens(text).joinToString("") { map[core(it)] ?: it }
 
-    /** Email or URL: spoken symbols, no spaces, no commas (email), no trailing period. */
-    private fun address(text: String, language: String?, email: Boolean): String {
-        var result = spokenSymbols(text, words(language, ADDRESS_WORDS).let { words ->
-            if (email) words.filterValues { it != "/" && it != ":" } else words.filterValues { it != "@" && it != "_" && it != "-" }
-        })
-        if (email) result = result.replace(",", "")
-        return result.trimEnd('.', ',')
+    /** Spoken symbols, no spaces, no commas, no trailing period. */
+    private fun email(text: String, language: String?): String =
+        spokenSymbols(text, words(language, ADDRESS_WORDS).filterValues { it != "/" && it != ":" })
+            .replace(",", "").trimEnd('.')
+
+    /** An address only when a symbol was spoken; address bars are search boxes too, so other text keeps its spaces. */
+    private fun url(text: String, language: String?): String {
+        val symbols = words(language, ADDRESS_WORDS).filterValues { it in setOf(".", "/", ":") }
+        if (tokens(text).none { core(it) in symbols }) return text.trim().trimEnd('.', ',')
+        return lowercaseFirst(spokenSymbols(text, symbols).trimEnd('.', ','))
     }
 
-    /** Number words this formatter cannot combine; such text is passed on for the field to filter. */
-    private val COMPOUND_NUMBER_WORDS = setOf(
-        "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
-        "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred",
-        "thousand", "million", "billion", "point", "half",
-        "desať", "jedenásť", "dvanásť", "trinásť", "dvadsať", "tridsať", "štyridsať", "päťdesiat", "sto",
-        "dvesto", "tisíc", "milión", "celá", "celých", "pol")
+    /** Words that change the value of digits around them, so the digits alone would be a wrong number. */
+    private val NUMBER_MODIFIERS = setOf(
+        "hundred", "thousand", "million", "billion", "point", "dot", "comma", "half", "double", "triple",
+        "sto", "tisíc", "tisíce", "milión", "milióny", "miliónov", "miliarda", "miliardy", "miliárd",
+        "celá", "celé", "celých", "bodka", "čiarka", "pol")
+
+    /**
+     * Spoken digits and symbols as characters, without spaces. Null when the text holds number words
+     * that cannot be combined ("twenty-five", "one hundred"): it is then left for the field to filter.
+     */
+    private fun spokenDigits(text: String, language: String?): String? {
+        val map = words(language, NUMBER_WORDS)
+        val cores = tokens(text).map(::core)
+        if (cores.any { it in NUMBER_MODIFIERS }) return null
+        val joined = spokenSymbols(text, map)
+        val unknownWord = cores.any { it !in map && it.any(Char::isLetter) }
+        val spokenDigit = cores.any { map[it]?.first()?.isDigit() == true }
+        return joined.takeUnless { unknownWord && (spokenDigit || joined.none(Char::isDigit)) }
+    }
 
     private fun number(text: String, language: String?, field: FieldProfile): String {
-        // "one hundred" must not become "1": such numbers are left as recognized.
-        val compound = text.trim().split(Regex("\\s+")).any {
-            it.trim { c -> !c.isLetterOrDigit() }.lowercase(Locale.ROOT) in COMPOUND_NUMBER_WORDS
-        }
-        if (compound) return text.trim().trimEnd('.')
-        val spoken = spokenSymbols(text, words(language, NUMBER_WORDS))
+        val spoken = spokenDigits(text, language) ?: return text.trim().trimEnd('.')
         val out = StringBuilder()
         var separator = -1
         for ((i, c) in spoken.withIndex()) {
@@ -309,9 +324,14 @@ object DictationFormatter {
                 }
             }
         }
+        if (separator >= 0 && out[separator] == ',') {
+            // Android number fields accept only "."; outside Slovak "1,234" is a thousands mark.
+            if (!isSlovak(language) && out.length - separator == 4) out.deleteCharAt(separator)
+            else out.setCharAt(separator, '.')
+        }
         return out.toString()
     }
 
     private fun phone(text: String, language: String?): String =
-        spokenSymbols(text, words(language, NUMBER_WORDS)).filter { it.isDigit() || it in "+*#" }
+        spokenDigits(text, language)?.filter { it.isDigit() || it in "+*#" } ?: text.trim().trimEnd('.')
 }

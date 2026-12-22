@@ -24,12 +24,12 @@ internal class InputConnectionInsertionEditor(
                 extracted.selectionEnd in 0..text.length) {
                 InsertionSnapshot(text.toString(), extracted.selectionStart, extracted.selectionEnd, extracted.startOffset)
             } else {
-                // These reads exclude the selection. Native commitText still replaces it normally.
                 // Unknown absolute positions disable composing updates, not final-only dictation.
                 // Enough before the cursor for field formatting and "delete that" to check earlier text.
                 val before = connection.getTextBeforeCursor(FALLBACK_BEFORE_CHARS, 0)?.toString().orEmpty()
+                val selected = connection.getSelectedText(0)?.toString().orEmpty()
                 val after = connection.getTextAfterCursor(2, 0)?.toString().orEmpty()
-                InsertionSnapshot(before + after, before.length, before.length, offset = -1)
+                InsertionSnapshot(before + selected + after, before.length, before.length + selected.length, offset = -1)
             }
             snapshot.takeIf { isCurrent() }
         } catch (_: RuntimeException) {
@@ -47,12 +47,12 @@ internal class InputConnectionInsertionEditor(
         }
     }
 
-    override fun textBeforeCursor(max: Int): String? {
-        if (!isCurrent()) return null
+    override fun composeRange(start: Int, end: Int): Boolean {
+        if (!isCurrent()) return false
         return try {
-            connection.getTextBeforeCursor(max, 0)?.toString()
+            connection.setComposingRegion(start, end)
         } catch (_: RuntimeException) {
-            null
+            false
         }
     }
 
@@ -93,18 +93,18 @@ internal class InputConnectionInsertionEditor(
     override fun moveCursor(forward: Boolean): Boolean {
         if (!isCurrent()) return false
         return try {
+            val snapshot = snapshot() ?: return false
+            val start = minOf(snapshot.selectionStart, snapshot.selectionEnd)
+            val end = maxOf(snapshot.selectionStart, snapshot.selectionEnd)
             // Text on that side, outside any selection; empty at the start or end of the field.
-            val near = (if (forward) connection.getTextAfterCursor(CURSOR_CONTEXT_CHARS, 0)
-                else connection.getTextBeforeCursor(CURSOR_CONTEXT_CHARS, 0))?.toString().orEmpty()
-            val snapshot = snapshot()
-            if (snapshot != null && snapshot.offset >= 0) {
-                val start = minOf(snapshot.selectionStart, snapshot.selectionEnd)
-                val end = maxOf(snapshot.selectionStart, snapshot.selectionEnd)
+            val near = if (forward) snapshot.text.drop(end).take(CURSOR_CONTEXT_CHARS)
+                else snapshot.text.take(start).takeLast(CURSOR_CONTEXT_CHARS)
+            if (snapshot.offset >= 0) {
                 // Like an arrow key: a selection collapses to its edge, otherwise one character.
                 val cursor = when {
                     start != end -> if (forward) end else start
-                    forward -> start + characterStep(near, forward = true)
-                    else -> start - characterStep(near, forward = false)
+                    forward -> start + nextCharacterEnd(near)
+                    else -> start - (near.length - DictationEditing.previousCharacterStart(near, near.length))
                 }
                 if (start == end && cursor == start) return true
                 return connection.setSelection(snapshot.offset + cursor, snapshot.offset + cursor)
@@ -123,15 +123,11 @@ internal class InputConnectionInsertionEditor(
         }
     }
 
-    /** Length of the whole character (emoji, combining marks) at the start or, backwards, end of [text]. */
-    private fun characterStep(text: String, forward: Boolean): Int {
+    /** End of the whole character (emoji, combining marks) at the start of [text]. */
+    private fun nextCharacterEnd(text: String): Int {
         if (text.isEmpty()) return 0
         val breaks = BreakIterator.getCharacterInstance().apply { setText(text) }
-        return if (forward) {
-            breaks.following(0).let { if (it == BreakIterator.DONE) text.length else it }
-        } else {
-            text.length - breaks.preceding(text.length).let { if (it == BreakIterator.DONE) 0 else it }
-        }
+        return breaks.following(0).let { if (it == BreakIterator.DONE) text.length else it }
     }
 
     override fun finishComposition(): Boolean {

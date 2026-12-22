@@ -36,10 +36,10 @@ internal object DictationEditing {
     const val LOWERCASE_CONTEXT_CHARS = 4096
 
     /** Plan for an empty selection. A non-empty selection is replaced by [selectionReplacement]. */
-    fun plan(window: String, edit: DictationEdit): DictationEditPlan {
+    fun plan(window: String, edit: DictationEdit, pronounI: Boolean = true): DictationEditPlan {
         // A window read from the editor may start with the second half of a surrogate pair.
         val before = if (window.isNotEmpty() && window[0].isLowSurrogate()) window.substring(1) else window
-        return planWhole(before, edit)
+        return planWhole(before, edit, pronounI)
     }
 
     /** Text read for [edit]; see [CONTEXT_CHARS] and [LOWERCASE_CONTEXT_CHARS]. */
@@ -53,7 +53,7 @@ internal object DictationEditing {
      * letters keeps a word together, so names such as "O'Brien" or "Jean-Luc" are skipped whole. Each tap moves one word further back,
      * because the word changed last no longer starts with a capital.
      */
-    fun lowercaseTarget(window: String): LowercaseTarget? {
+    fun lowercaseTarget(window: String, pronounI: Boolean = true): LowercaseTarget? {
         // A full window may start inside a word ("Phone" of "iPhone"); such a word is not judged.
         val truncated = window.length >= LOWERCASE_CONTEXT_CHARS
         val skipped = if (window.isNotEmpty() && window[0].isLowSurrogate()) 1 else 0
@@ -70,7 +70,7 @@ internal object DictationEditing {
             }
             if (i == 0 && truncated) return null
             val word = text.substring(i, end)
-            if (isPlainCapitalized(word)) {
+            if (isPlainCapitalized(word, pronounI)) {
                 val first = word.codePointAt(0)
                 return LowercaseTarget(text.length - i, Character.charCount(first), String(Character.toChars(Character.toLowerCase(first))))
             }
@@ -81,13 +81,14 @@ internal object DictationEditing {
     /**
      * A word that starts with its only capital and can be lowercased: not "I" or "I'm", not all-caps
      * or mixed ("USA", "iPhone"). Apostrophes and hyphens join a word ("O'Brien" has two capitals).
+     * [pronounI] is false for Slovak, where "I" is an ordinary word ("and").
      */
-    fun isPlainCapitalized(word: String): Boolean {
+    fun isPlainCapitalized(word: String, pronounI: Boolean = true): Boolean {
         if (word.isEmpty()) return false
         val first = word.codePointAt(0)
         val capitals = word.codePoints().filter { Character.isUpperCase(it) || Character.isTitleCase(it) }.count()
-        val pronounI = word == "I" || (word.length > 1 && word[0] == 'I' && word[1] in APOSTROPHES)
-        return !pronounI && capitals == 1L && (Character.isUpperCase(first) || Character.isTitleCase(first)) &&
+        val pronoun = (pronounI && word == "I") || (word.length > 1 && word[0] == 'I' && word[1] in APOSTROPHES)
+        return !pronoun && capitals == 1L && (Character.isUpperCase(first) || Character.isTitleCase(first)) &&
             Character.toLowerCase(first) != first
     }
 
@@ -100,7 +101,7 @@ internal object DictationEditing {
         else -> false
     }
 
-    private fun planWhole(before: String, edit: DictationEdit): DictationEditPlan = when (edit) {
+    private fun planWhole(before: String, edit: DictationEdit, pronounI: Boolean): DictationEditPlan = when (edit) {
         DictationEdit.DeleteCharacter -> DictationEditPlan(before.length - previousCharacterStart(before, before.length), "")
         DictationEdit.DeleteWord -> DictationEditPlan(before.length - previousWordStart(before), "")
         DictationEdit.Period -> DictationEditPlan(before.length - punctuationStart(before), ".")
@@ -109,7 +110,7 @@ internal object DictationEditing {
         // Moves the cursor without changing text; applied by the editor, not as a plan.
         is DictationEdit.MoveCursor -> DictationEditPlan(0, "")
         // Rewrites the text from the letter to the cursor; used only without absolute offsets.
-        DictationEdit.Lowercase -> lowercaseTarget(before)?.let {
+        DictationEdit.Lowercase -> lowercaseTarget(before, pronounI)?.let {
             DictationEditPlan(it.distance, it.text + before.substring(before.length - it.distance + it.length))
         } ?: DictationEditPlan(0, "")
     }
@@ -179,7 +180,7 @@ internal object DictationEditing {
         return i
     }
 
-    private const val ZWJ = '‍'
+    private const val ZWJ = '\u200D'
 
     private fun isRegionalIndicator(cp: Int) = cp in 0x1F1E6..0x1F1FF
 
@@ -196,7 +197,7 @@ internal object DictationEditing {
     private fun isPictographic(cp: Int): Boolean =
         cp >= 0x2000 && Character.getType(cp) == Character.OTHER_SYMBOL.toInt()
 
-    private fun isLineBreak(c: Char) = c == '\n' || c == '\r' || c == ' ' || c == ' '
+    private fun isLineBreak(c: Char) = c == '\n' || c == '\r' || c == '\u2028' || c == '\u2029'
 
     private fun isHorizontalSpace(c: Char) = !isLineBreak(c) && (Character.isWhitespace(c) || Character.isSpaceChar(c))
 }

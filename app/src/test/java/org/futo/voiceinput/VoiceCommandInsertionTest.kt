@@ -32,7 +32,6 @@ class VoiceCommandInsertionTest {
             return true
         }
         override fun finishComposition(): Boolean { composingStart = -1; composingEnd = -1; return true }
-        override fun textBeforeCursor(max: Int): String = text.substring(maxOf(0, minOf(start, end) - max), minOf(start, end))
         override fun replaceRange(start: Int, end: Int, text: String, cursor: Int): Boolean {
             writes++
             check(composingStart < 0) { "a composing region would swallow the commit" }

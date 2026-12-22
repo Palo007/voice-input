@@ -64,6 +64,36 @@ class DictationFormatterTest {
         Case("question mark after field space", "Question mark.", "?", TEXT, before = "Really. ", deleteBefore = 2),
         Case("new line removes spaces before", "New line. Next.", "\nNext.", MULTILINE, before = "Hello. ", deleteBefore = 1),
         Case("partial does not delete field text", "Comma and more", ", and more", TEXT, before = "Hello.", final = false),
+        // Numbers that cannot be written as digits, and decimal commas.
+        Case("sk half stays text", "dve celé päť", "dve celé päť", DECIMAL, language = "sk"),
+        Case("sk hundreds stay text", "päťsto dva", "päťsto dva", NUMBER, language = "sk"),
+        Case("compound stays text", "twenty-five", "twenty-five", DECIMAL),
+        Case("digit and compound stay text", "one twenty-five", "one twenty-five", NUMBER),
+        Case("phone compound stays text", "nine hundred", "nine hundred", PHONE),
+        Case("digits with a multiplier stay text", "3 million", "3 million", NUMBER),
+        Case("spoken point between digits stays text", "2 point 5", "2 point 5", DECIMAL),
+        Case("phone star", "star", "*", PHONE),
+        Case("sk decimal comma", "3,5", "3.5", DECIMAL, language = "sk"),
+        Case("en decimal comma", "3,5", "3.5", DECIMAL),
+        Case("en thousands and decimals", "1,234.5", "1234.5", DECIMAL),
+        Case("en thousands", "1,234", "1234", DECIMAL),
+        // A search in an address bar.
+        Case("url search", "Weather in Bratislava.", "Weather in Bratislava", URL),
+        Case("url search with a dot", "node.js tutorial", "node.js tutorial", URL),
+        Case("url search with a slash", "24/7 pharmacy", "24/7 pharmacy", URL),
+        Case("url spoken address", "my site dot com", "mysite.com", URL),
+        // Names after a comma.
+        Case("comma keeps a name", "Yes comma John is here.", "Yes, John is here.", TEXT),
+        Case("sk comma keeps a name", "Ahoj čiarka Peter", "Ahoj, Peter", TEXT, language = "sk"),
+        Case("comma after a break keeps a name", "Hello. Comma John is here.", "Hello, John is here.", TEXT),
+        // What "delete that" takes for a sentence.
+        Case("sk date is no sentence end", "Stretneme sa 5. mája. Vymaž to.", "", MULTILINE, language = "sk"),
+        Case("sk abbreviation is no sentence end", "Kúp veci, napr. mlieko. Vymaž to.", "", MULTILINE, language = "sk"),
+        Case("mixed-case word starts a sentence", "Hello. iPhone works. Delete that.", "Hello.", MULTILINE),
+        Case("delete that after new line leaves the field", "New line. Delete that.", "", MULTILINE,
+            before = "Hi. Good morning.", previous = " Good morning."),
+        Case("delete that after a comma leaves the field", "Comma and more. Delete that.", "", TEXT, before = "Hello."),
+        Case("delete that removes the line break first", "First line. New line. Delete that.", "First line.", MULTILINE),
         // Capitalization from the field.
         Case("continuing a sentence keeps a possible name", "John will come.", "John will come.", TEXT, before = "I think "),
         Case("sentence start keeps inner capitals", "iPhone is here.", "iPhone is here.", TEXT),
@@ -158,7 +188,7 @@ class DictationFormatterTest {
         val pieces = VoiceCommandParser.parse("Hello, comma, world. New line.", VoiceCommandPhrases.forLanguage("en"), destructive = false)
         assertEquals(listOf(
             DictationPiece.Text("Hello,"), DictationPiece.Command(VoiceCommand.Comma),
-            DictationPiece.Text("world."), DictationPiece.Command(VoiceCommand.NewLine)
+            DictationPiece.Text("world."), DictationPiece.Command(VoiceCommand.NewLine, endsSentence = true)
         ), pieces)
     }
 

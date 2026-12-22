@@ -123,7 +123,8 @@ object VoiceCommandPhrases {
 
 sealed interface DictationPiece {
     data class Text(val text: String) : DictationPiece
-    data class Command(val command: VoiceCommand) : DictationPiece
+    /** [endsSentence]: the recognizer ended a sentence at the command words. */
+    data class Command(val command: VoiceCommand, val endsSentence: Boolean = false) : DictationPiece
     /** A user mapping: [text] is inserted as typed in settings. */
     data class Snippet(val text: String, val trailing: String = "") : DictationPiece
 }
@@ -187,6 +188,9 @@ object VoiceCommandParser {
                 var trailing = tokens[i - 1].trailing
                 if (piece.text.last() in MARKS) trailing = trailing.trimStart { it == '.' || it == piece.text.last() }
                 piece = piece.copy(trailing = trailing)
+            }
+            if (piece is DictationPiece.Command) {
+                piece = piece.copy(endsSentence = tokens[i - 1].trailing.any { it in SENTENCE_END })
             }
             pieces += piece
             copied = tokens[i - 1].end

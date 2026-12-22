@@ -148,4 +148,10 @@ class DictationEditingTest {
         assertEquals("ends here - ok", lowercase("Ends here - ok"))
         assertEquals("the end'", lowercase("The end'"))
     }
+
+    @Test fun lowercaseChangesTheWordIOnlyWhereItIsNoPronoun() {
+        assertEquals("i", DictationEditing.lowercaseTarget("Peter išiel. I", pronounI = false)?.text)
+        assertEquals("p", DictationEditing.lowercaseTarget("Peter išiel. I")?.text)
+        assertEquals(null, DictationEditing.lowercaseTarget("so I'm", pronounI = false))
+    }
 }
