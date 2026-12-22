@@ -22,7 +22,7 @@ class RecognitionModelLifecycleTest {
     fun defaultSelectionIncludesAsr4allAndPreservesExplicitModels() {
         assertEquals("asr4all", SPEECH_BACKEND.default)
         assertEquals(SpeechBackendType.Asr4all, "unknown".toSpeechBackendType())
-        assertEquals(SpeechBackendType.Moonshine, "moonshine".toSpeechBackendType())
+        assertEquals(SpeechBackendType.Asr4all, "moonshine".toSpeechBackendType())
         val lifecycle = RecognitionModelLifecycle.create(temporaryFolder.root, parakeetBundled = false)
         val readiness = requireNotNull(lifecycle.readiness(RecognitionModelSelection(SPEECH_BACKEND.default)))
         assertEquals("asr4all-m", readiness.model.id)
@@ -46,7 +46,7 @@ class RecognitionModelLifecycleTest {
     @Test
     fun selectedManagedModelsUseTheSameValidatedReadinessCheck() {
         val models = listOf(
-            model("moonshine", "small"),
+            model("asr4all", "m"),
             model("nemotron", "balanced"),
             model("parakeet", null),
             model("orukeet", null),
@@ -58,7 +58,7 @@ class RecognitionModelLifecycleTest {
             models
         )
         val selections = listOf(
-            RecognitionModelSelection("moonshine", moonshineVariantId = "small"),
+            RecognitionModelSelection("asr4all", asr4allVariantId = "m"),
             RecognitionModelSelection("nemotron", nemotronVariantId = "balanced"),
             RecognitionModelSelection("parakeet"),
             RecognitionModelSelection("orukeet"),
@@ -115,8 +115,8 @@ class RecognitionModelLifecycleTest {
         )
 
         assertEquals(
-            RecognitionModelSelection("moonshine", moonshineVariantId = "small"),
-            lifecycle.selectionFor(model("moonshine", "small"))
+            RecognitionModelSelection("asr4all", asr4allVariantId = "m"),
+            lifecycle.selectionFor(model("asr4all", "m"))
         )
         assertEquals(
             RecognitionModelSelection("nemotron", nemotronVariantId = "balanced"),
@@ -136,7 +136,7 @@ class RecognitionModelLifecycleTest {
             assertEquals(model, requireNotNull(lifecycle.readiness(selection)).model)
             assertEquals(model.runtimeId, selection.runtimeId)
             assertEquals(listOfNotNull(model.variantId), listOfNotNull(
-                selection.moonshineVariantId, selection.nemotronVariantId, selection.asr4allVariantId
+                selection.nemotronVariantId, selection.asr4allVariantId
             ))
         }
     }

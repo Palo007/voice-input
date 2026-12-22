@@ -21,7 +21,7 @@ For code changes, read [AGENTS.md](../AGENTS.md), link the relevant GitHub issue
 - Promote a tested batch through a `development` → `master` pull request. Use a merge commit to preserve ancestry. Record the source commit, CI run and remaining device checks. Merge any `master`-only fixes or release metadata back into `development` before the next batch.
 - Remove temporary branches/worktrees after their work and required artifacts are retained. Preserve uncommitted files and unrelated active work. Historical branch tips can be retained as `archive/<branch>` tags; those tags do not publish a release.
 
-Before promotion, run affected unit tests and lint using the commands below. The release workflow also runs standalone release unit tests, lint, Android-test compilation and signed APK/package checks. Benchmark changes under `tools/s1_speculation/` additionally use the manually dispatched `s1-speculation-proof.yml` workflow on the development ref. Android-test compilation does not replace device testing.
+Before promotion, run affected unit tests and lint using the commands below. The release workflow also runs standalone release unit tests, lint, Android-test compilation and signed APK/package checks. Android-test compilation does not replace device testing.
 
 The release workflow builds pushes to `development` and `master` and uploads CI artifacts. It publishes APKs on `v*` tag pushes or a manual dispatch with a nonempty `beta_tag`. Leave `beta_tag` empty for build-only verification. Source promotion, version changes and release publication are separate actions; follow the release requirements below when publication is requested.
 
@@ -39,7 +39,6 @@ After the applicable CI checks pass, publish the signed APK as a GitHub prerelea
 Install JDK 21, Android SDK platform 36, build tools `36.0.0`, NDK `28.2.13676358`, and CMake `3.22.1`. Initialize the repository's submodules. Point `local.properties` at your Android SDK, or set `ANDROID_HOME`. On Windows, use `git -c core.longpaths=true submodule update --init --recursive` to check out the nested native dependencies.
 
 The Gradle wrapper and Android Gradle Plugin follow the upstream integration documented in [the merge record](testing/upstream-master-integration-2026-10-30.md). The app keeps its existing target SDK, package IDs, version sequence, model defaults, and native-runtime pins.
-Native Harper builds also require Rust `1.98.1` with the `aarch64-linux-android` target. Install them with `rustup toolchain install 1.98.1 --profile minimal` and `rustup target add --toolchain 1.98.1 aarch64-linux-android`. Install Python 3 and run `python3 tools/harper_notices.py` before packaging outside CI (use `python` on Windows if that is your Python 3 command). See [Harper's notice](third-party/Harper-NOTICE.md) for the native integration.
 
 On macOS or Linux:
 
@@ -65,11 +64,10 @@ For a low-memory beta release, dispatch `release-apk.yml` on the reviewed source
 ref with `beta_tag` set to the new `vMAJOR.MINOR.PATCH-beta.N` tag. It must match
 `app/build.gradle`'s version and must not already exist. CI signs and verifies
 the normal standalone APK before creating the prerelease at that exact commit.
-An empty `beta_tag` retains the build-only manual workflow. Normal release
-builds explicitly disable S1 speculation and verify its absence from the APK.
+An empty `beta_tag` retains the build-only manual workflow.
 
 Current verification is recorded in the [1.4.6 release notes](releases/v1.4.6.md) and [successful stable release run](https://github.com/Today20092/voice-input/actions/runs/37829884596). Older test counts belong to their dated release notes.
 
 ## Stable release requirements
 
-Release maintainers: stable tags must use `vMAJOR.MINOR.PATCH`, with an asset named `futo-voice-input-moonshine-vMAJOR.MINOR.PATCH.apk`. Increment both `versionName` and Android `versionCode` for each stable release, and keep the existing signing key and application ID. The updater compares numeric version-name components because GitHub does not expose APK version codes.
+Release maintainers: stable tags must use `palo-MAJOR.MINOR.PATCH`, with exactly one asset named `futo-voice-input-moonshine-dev-vMAJOR.MINOR.PATCH-*.apk` (the `devRelease` output). Increment both `versionName` and Android `versionCode` for each stable release, and keep the existing signing key and application ID. The updater compares numeric version-name components because GitHub does not expose APK version codes.

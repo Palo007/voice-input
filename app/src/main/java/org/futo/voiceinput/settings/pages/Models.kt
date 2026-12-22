@@ -56,13 +56,8 @@ import org.futo.voiceinput.R
 import org.futo.voiceinput.modelNeedsDownloading
 import org.futo.voiceinput.openURI
 import org.futo.voiceinput.downloader.startRecognitionModelDownloadActivity
-import org.futo.voiceinput.migration.ConditionalModelUpdate
-import org.futo.voiceinput.migration.NeedsMigration
-import org.futo.voiceinput.settings.DISMISS_MIGRATION_TIP
 import org.futo.voiceinput.settings.ENABLE_MULTILINGUAL
 import org.futo.voiceinput.settings.ENGLISH_MODEL_INDEX
-import org.futo.voiceinput.settings.MODELS_MIGRATED
-import org.futo.voiceinput.settings.MOONSHINE_MODEL_VARIANT
 import org.futo.voiceinput.settings.ASR4ALL_VARIANT
 import org.futo.voiceinput.settings.NEMOTRON_PROFILE
 import org.futo.voiceinput.settings.MULTILINGUAL_MODEL_INDEX
@@ -111,7 +106,6 @@ fun modelsSubtitle(): String? {
     observeModelReadinessChanges()
     val context = LocalContext.current
     val (backend, _) = useDataStore(SPEECH_BACKEND)
-    val (moonshineVariantId, _) = useDataStore(MOONSHINE_MODEL_VARIANT)
     val (nemotronProfileId, _) = useDataStore(NEMOTRON_PROFILE)
     val (asr4allVariantId, _) = useDataStore(ASR4ALL_VARIANT)
     val (englishModelIndex, _) = useDataStore(ENGLISH_MODEL_INDEX)
@@ -120,7 +114,7 @@ fun modelsSubtitle(): String? {
     val readiness = remember(context) {
         RecognitionModelLifecycle.create(context.filesDir, BuildConfig.BUNDLE_PARAKEET_MODEL)
     }.readiness(
-        RecognitionModelSelection(backend, moonshineVariantId, nemotronProfileId, asr4allVariantId)
+        RecognitionModelSelection(backend, nemotronProfileId, asr4allVariantId)
     )
     val selected = selectedRecognitionModelSummary(
         runtimeId = backend,
@@ -149,7 +143,6 @@ fun ManagedRecognitionModelCatalog() {
     val context = LocalContext.current
     // Wait for the saved selection before initializing which family is open.
     val backend = useDataStoreValueNullable(SPEECH_BACKEND.key, SPEECH_BACKEND.default) ?: return
-    val moonshineVariant = useDataStore(MOONSHINE_MODEL_VARIANT)
     val nemotronProfile = useDataStore(NEMOTRON_PROFILE)
     val asr4allVariant = useDataStore(ASR4ALL_VARIANT)
     val englishIndex = useDataStore(ENGLISH_MODEL_INDEX).value.coerceIn(ENGLISH_MODELS.indices)
@@ -159,7 +152,7 @@ fun ManagedRecognitionModelCatalog() {
         RecognitionModelLifecycle.create(context.filesDir, BuildConfig.BUNDLE_PARAKEET_MODEL)
     }
     val selectedModel = modelLifecycle.readiness(
-        RecognitionModelSelection(backend, moonshineVariant.value, nemotronProfile.value, asr4allVariant.value)
+        RecognitionModelSelection(backend, nemotronProfile.value, asr4allVariant.value)
     )?.model
     val selectedModelId = selectedModel?.id
     val selectedSummary = selectedRecognitionModelSummary(
@@ -461,13 +454,12 @@ private fun SelectedRecognitionModelNotice() {
     observeModelReadinessChanges()
     val context = LocalContext.current
     val backend = useDataStore(SPEECH_BACKEND).value
-    val moonshine = useDataStore(MOONSHINE_MODEL_VARIANT).value
     val nemotron = useDataStore(NEMOTRON_PROFILE).value
     val asr4all = useDataStore(ASR4ALL_VARIANT).value
     val lifecycle = remember(context) {
         RecognitionModelLifecycle.create(context.filesDir, BuildConfig.BUNDLE_PARAKEET_MODEL)
     }
-    val readiness = lifecycle.readiness(RecognitionModelSelection(backend, moonshine, nemotron, asr4all))
+    val readiness = lifecycle.readiness(RecognitionModelSelection(backend, nemotron, asr4all))
     val successor = readiness?.optionalUpgrade
     val key = successor?.let { "${it.id}@${it.version}" }
     val preferences = remember(context) { context.getSharedPreferences("model_upgrade_notices", 0) }
@@ -518,23 +510,9 @@ fun ModelsScreen(
     val (backend, _) = useDataStore(SPEECH_BACKEND)
     val whisperSelected = backend.toSpeechBackendType() == SpeechBackendType.WhisperGGML
 
-    NeedsMigration()
-
-    val wasMigrated = useDataStore(setting = MODELS_MIGRATED)
-    val dismissMigrationTip = useDataStore(setting = DISMISS_MIGRATION_TIP)
-
     ScrollableList {
         ScreenTitle(stringResource(R.string.model_options), showBack = true, navController = navController)
         SelectedRecognitionModelNotice()
-
-        if (whisperSelected) {
-            ConditionalModelUpdate()
-
-            if(wasMigrated.value && !dismissMigrationTip.value) {
-                Tip(stringResource(R.string.new_model_features_tip), onDismiss = { dismissMigrationTip.setValue(true) })
-            }
-
-        }
 
         LanguageRoutingSetting()
         SettingToggleDataStoreItem(

@@ -54,7 +54,6 @@ import org.futo.voiceinput.settings.ENABLE_30S_LIMIT
 import org.futo.voiceinput.settings.END_OF_SPEECH_PROFILE
 import org.futo.voiceinput.settings.IS_VAD_ENABLED
 import org.futo.voiceinput.settings.MANUAL_STOP_DRAIN_MS
-import org.futo.voiceinput.settings.MOONSHINE_MODEL_VARIANT
 import org.futo.voiceinput.settings.ASR4ALL_VARIANT
 import org.futo.voiceinput.settings.NEMOTRON_PROFILE
 import org.futo.voiceinput.settings.PARAKEET_KEEP_WARM
@@ -416,7 +415,6 @@ abstract class RecordingSession {
     protected abstract fun loading()
     protected abstract fun needParakeetModelDownload()
     protected abstract fun needRecognitionModelDownload(model: RecognitionModel)
-    protected abstract fun needMoonshineModelDownload()
     protected abstract fun needWhisperModelDownload(models: List<ModelData>)
     protected abstract fun needPermission()
     protected abstract fun permissionRejected()
@@ -727,7 +725,7 @@ abstract class RecordingSession {
     @Volatile private var sessionSelection: RecognitionModelSelection? = null
     /** ROUTE_BY_LANGUAGE is on and the Slovak model is installed (never during model comparison). */
     @Volatile private var routingAvailable = false
-    /** "sk" or "en" for the Harper and S1 gates while routing is active. Whisper's forcedLanguage stays separate. */
+    /** "sk" or "en" for the S1 gate while routing is active. Whisper's forcedLanguage stays separate. */
     @Volatile private var routingLanguage: String? = null
     /** Runtimes the button may switch to in this dictation (installed); null until create() has checked. */
     @Volatile private var switchableRuntimes: Set<String>? = null
@@ -737,7 +735,6 @@ abstract class RecordingSession {
 
     private suspend fun savedSelection() = RecognitionModelSelection(
         runtimeId = context.getSetting(SPEECH_BACKEND),
-        moonshineVariantId = context.getSetting(MOONSHINE_MODEL_VARIANT),
         nemotronVariantId = context.getSetting(NEMOTRON_PROFILE),
         asr4allVariantId = context.getSetting(ASR4ALL_VARIANT)
     )
@@ -776,8 +773,7 @@ abstract class RecordingSession {
     private fun isStreamingRuntime(backendType: SpeechBackendType) =
         backendType == SpeechBackendType.ParakeetUnified ||
             backendType == SpeechBackendType.Nemotron ||
-            backendType == SpeechBackendType.Asr4all ||
-            backendType == SpeechBackendType.Moonshine
+            backendType == SpeechBackendType.Asr4all
 
     /** Whether the Slovak model is installed; the SK | EN button is only offered then. */
     fun slovakModelInstalled(): Boolean = runCatching {

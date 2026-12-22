@@ -3,7 +3,7 @@ package org.futo.voiceinput.updates
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-const val FORK_RELEASES_URL = "https://github.com/Today20092/voice-input/releases"
+const val FORK_RELEASES_URL = "https://github.com/Palo007/voice-input/releases"
 private val releaseJson = Json { ignoreUnknownKeys = true }
 
 @Serializable
@@ -35,13 +35,12 @@ internal fun isNewerRelease(latest: String, installed: String): Boolean {
 
 internal fun parseGitHubRelease(body: String): UpdateResult? {
     val release = releaseJson.decodeFromString<GitHubRelease>(body)
-    if (release.draft || release.prerelease ||
-        !Regex("^v?\\d+\\.\\d+\\.\\d+$").matches(release.tag_name) ||
-        releaseVersion(release.tag_name) == null) return null
-    val expectedName = "futo-voice-input-moonshine-${release.tag_name}.apk"
+    val version = Regex("^palo-(\\d+\\.\\d+\\.\\d+)$").matchEntire(release.tag_name)?.groupValues?.get(1)
+    if (release.draft || release.prerelease || version == null || releaseVersion(version) == null) return null
+    // The published build is the dev flavour; its file name also carries a commit hash and build type.
     val asset = release.assets.singleOrNull {
-        it.name == expectedName &&
-            it.browser_download_url == "$FORK_RELEASES_URL/download/${release.tag_name}/$expectedName"
+        it.name.startsWith("futo-voice-input-moonshine-dev-v$version-") && it.name.endsWith(".apk") &&
+            it.browser_download_url == "$FORK_RELEASES_URL/download/${release.tag_name}/${it.name}"
     } ?: return null
-    return UpdateResult(0, asset.browser_download_url, release.tag_name.removePrefix("v"), true)
+    return UpdateResult(0, asset.browser_download_url, version, true)
 }

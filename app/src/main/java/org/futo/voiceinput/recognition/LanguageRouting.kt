@@ -34,7 +34,7 @@ object LanguageRouting {
         selectedRuntime
     }
 
-    /** Language given to the English cleanup gates (Harper, S1); null when routing is inactive. */
+    /** Language given to the English cleanup gate (S1); null when routing is inactive. */
     fun cleanupLanguage(settingOn: Boolean, slovakInstalled: Boolean, language: DictationLanguage?): String? =
         language?.tag?.takeIf { isActive(settingOn, slovakInstalled) }
 

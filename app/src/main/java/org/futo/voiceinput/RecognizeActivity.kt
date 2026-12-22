@@ -40,9 +40,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleCoroutineScope
 import androidx.lifecycle.lifecycleScope
-import org.futo.voiceinput.migration.scheduleModelMigrationJob
 import org.futo.voiceinput.parakeet.parakeetModelDownloadIntent
-import org.futo.voiceinput.moonshine.moonshineModelDownloadIntent
 import org.futo.voiceinput.downloader.recognitionModelDownloadIntent
 import org.futo.voiceinput.recognition.RecognitionModel
 import org.futo.voiceinput.settings.UNOBTRUSIVE_RECOGNIZER
@@ -196,10 +194,6 @@ class RecognizeActivity : ComponentActivity() {
             this@RecognizeActivity.requestRecognitionModelDownload(model)
         }
 
-        override fun requestMoonshineModelDownload() {
-            this@RecognizeActivity.requestMoonshineModelDownload()
-        }
-
         override fun requestWhisperModelDownload(models: List<ModelData>) {
             this@RecognizeActivity.requestWhisperModelDownload(models)
         }
@@ -224,7 +218,6 @@ class RecognizeActivity : ComponentActivity() {
         recognizer.reset()
         recognizer.init()
         scheduleUpdateCheckingJob(applicationContext)
-        scheduleModelMigrationJob(applicationContext)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         deferGetSetting(UNOBTRUSIVE_RECOGNIZER) { unobtrusive ->
             if (unobtrusive) {
@@ -269,10 +262,6 @@ class RecognizeActivity : ComponentActivity() {
 
     private fun requestRecognitionModelDownload(model: RecognitionModel) {
         modelDownload.launch(recognitionModelDownloadIntent(model))
-    }
-
-    private fun requestMoonshineModelDownload() {
-        modelDownload.launch(moonshineModelDownloadIntent())
     }
 
     private fun requestWhisperModelDownload(models: List<ModelData>) {

@@ -1,6 +1,5 @@
 package org.futo.voiceinput.recognition
 
-import org.futo.voiceinput.harper.HarperEnglishGate
 import org.futo.voiceinput.s1.S1MiniEnglishGate
 import org.futo.voiceinput.settings.DICTATION_LANGUAGE
 import org.futo.voiceinput.settings.ROUTE_BY_LANGUAGE
@@ -83,10 +82,6 @@ class LanguageRoutingTest {
         assertFalse(ROUTE_BY_LANGUAGE.default)
     }
 
-    private fun harper(backend: SpeechBackendType, forced: String?) = HarperEnglishGate.isEstablishedEnglish(
-        backend, detectedLanguage = null, forcedLanguage = forced, nemotronProfile = "balanced",
-        nemotronLanguage = "en", enabledWhisperLanguages = setOf("en"), explicitlyEnglish = false)
-
     private fun s1(backend: SpeechBackendType, forced: String?) = S1MiniEnglishGate.isEstablishedEnglish(
         backend, null, forced, "balanced", "en", setOf("en"))
 
@@ -96,14 +91,11 @@ class LanguageRoutingTest {
         val en = LanguageRouting.cleanupLanguage(true, true, DictationLanguage.English)
         assertEquals("sk", sk)
         assertEquals("en", en)
-        // SK routes to the Slovak model: both gates stay closed.
-        assertFalse(harper(SpeechBackendType.ParakeetSlovak, sk))
+        // SK routes to the Slovak model: the gate stays closed.
         assertFalse(s1(SpeechBackendType.ParakeetSlovak, sk))
-        // EN routes to the selected model: both gates open, even without the "explicitly English" declaration.
-        assertTrue(harper(SpeechBackendType.ParakeetUltra, en))
+        // EN routes to the selected model: the gate opens.
         assertTrue(s1(SpeechBackendType.ParakeetUltra, en))
         // The user selected the Slovak model itself and chose EN: English is forced, so cleanup runs.
-        assertTrue(harper(SpeechBackendType.ParakeetSlovak, en))
         assertTrue(s1(SpeechBackendType.ParakeetSlovak, en))
         // A Slovak choice also blocks cleanup on a model that would otherwise be assumed English.
         assertFalse(s1(SpeechBackendType.ParakeetUltra, sk))
@@ -114,6 +106,5 @@ class LanguageRoutingTest {
         val none = LanguageRouting.cleanupLanguage(false, true, DictationLanguage.English)
         assertNull(none)
         assertTrue(s1(SpeechBackendType.ParakeetUltra, none))
-        assertFalse(harper(SpeechBackendType.ParakeetUltra, none))
     }
 }

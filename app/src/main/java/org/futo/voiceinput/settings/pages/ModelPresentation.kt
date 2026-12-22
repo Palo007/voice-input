@@ -65,7 +65,6 @@ fun modelCardsForDisplay(): List<RecognitionModelCard> = RecognitionModelCatalog
 
 private fun modelInformationLinks(model: RecognitionModel): List<ModelInformationLink> {
     val publisher = when (model.runtimeId) {
-        "moonshine" -> "https://github.com/moonshine-ai/moonshine"
         "nemotron" -> if (model.variantId == "multilingual")
             "https://huggingface.co/csukuangfj2/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11"
         else "https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b"

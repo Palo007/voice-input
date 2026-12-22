@@ -64,18 +64,17 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.findViewTreeSavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import kotlinx.coroutines.launch
+import org.futo.voiceinput.commands.FieldKind
 import org.futo.voiceinput.commands.FieldProfile
 import org.futo.voiceinput.commands.LastDictationMemory
 import org.futo.voiceinput.commands.VoiceCommandMappings
 import org.futo.voiceinput.commands.VoiceCommandOptions
-import org.futo.voiceinput.migration.scheduleModelMigrationJob
 import org.futo.voiceinput.settings.STOP_DICTATION_ON_FOCUS_LOSS
 import org.futo.voiceinput.settings.VOICE_COMMAND_MAPPINGS
 import org.futo.voiceinput.settings.VOICE_COMMANDS_DESTRUCTIVE
 import org.futo.voiceinput.settings.VOICE_COMMANDS_ENABLED
 import org.futo.voiceinput.settings.getSetting
 import org.futo.voiceinput.parakeet.startParakeetModelDownloadActivity
-import org.futo.voiceinput.moonshine.startMoonshineModelDownloadActivity
 import org.futo.voiceinput.downloader.startRecognitionModelDownloadActivity
 import org.futo.voiceinput.recognition.RecognitionModel
 import org.futo.voiceinput.settings.pages.ConditionalUnpaidNoticeInVoiceInputWindow
@@ -182,7 +181,6 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, ViewModelS
         handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
 
         scheduleUpdateCheckingJob(applicationContext)
-        scheduleModelMigrationJob(applicationContext)
         ContextCompat.registerReceiver(
             this, screenOffReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF),
             ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -255,11 +253,6 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, ViewModelS
 
         override fun requestRecognitionModelDownload(model: RecognitionModel) {
             this@VoiceInputMethodService.startRecognitionModelDownloadActivity(model)
-            onCancel()
-        }
-
-        override fun requestMoonshineModelDownload() {
-            this@VoiceInputMethodService.startMoonshineModelDownloadActivity()
             onCancel()
         }
 
@@ -387,11 +380,7 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, ViewModelS
         val connection = currentInputConnection
         val editor = connection?.let { InputConnectionInsertionEditor(it) { currentInputConnection === it } }
         val textClass = info.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT
-        val variation = info.inputType and InputType.TYPE_MASK_VARIATION
-        val prose = variation in setOf(InputType.TYPE_TEXT_VARIATION_NORMAL,
-            InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE, InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE,
-            InputType.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT)
-        if (inputSession.startView(connection, editor, automaticSpacing = textClass && prose, formatting)) {
+        if (inputSession.startView(connection, editor, automaticSpacing = textClass && field.kind == FieldKind.Text, formatting)) {
             recognizer.reset()
             recognizer.init()
         } else {

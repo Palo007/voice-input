@@ -17,7 +17,7 @@ class ManagedRecognitionConstructionTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val lifecycle = RecognitionModelLifecycle.create(context.filesDir, false)
         suspend fun settings() = listOf(
-            context.getSetting(SPEECH_BACKEND), context.getSetting(MOONSHINE_MODEL_VARIANT),
+            context.getSetting(SPEECH_BACKEND),
             context.getSetting(NEMOTRON_PROFILE), context.getSetting(ASR4ALL_VARIANT),
             context.getSetting(COHERE_LANGUAGE), context.getSetting(NEMOTRON_MULTILINGUAL_LANGUAGE)
         )

@@ -1,7 +1,5 @@
 package org.futo.voiceinput
 
-import org.futo.voiceinput.settings.SpeechBackendType
-import org.futo.voiceinput.settings.toSpeechBackendType
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -10,13 +8,13 @@ class PersonalVocabularyTest {
     fun explicitAliasesAndVocabularyTermsCorrectTranscript() {
         val vocabulary = """
             photo => FUTO
-            Moonshine
+            Nemotron
             Parakeet TDT
         """.trimIndent()
 
         assertEquals(
-            "FUTO runs Moonshine and Parakeet TDT.",
-            PersonalVocabulary.apply("photo runs Moonshne and parakeet tdt.", vocabulary)
+            "FUTO runs Nemotron and Parakeet TDT.",
+            PersonalVocabulary.apply("photo runs Nemotrn and parakeet tdt.", vocabulary)
         )
     }
 
@@ -31,10 +29,5 @@ class PersonalVocabularyTest {
             "FUTO uses OpenAI and FUTO",
             PersonalVocabulary.apply("futo uses Open AI and futo", "FUTO, OpenAI")
         )
-    }
-
-    @Test
-    fun moonshineBackendIdIsParsed() {
-        assertEquals(SpeechBackendType.Moonshine, "moonshine".toSpeechBackendType())
     }
 }

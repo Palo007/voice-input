@@ -300,6 +300,5 @@ class BenchmarkViewModel(application: Application) : AndroidViewModel(applicatio
 }
 
 private suspend fun RecognitionModelSelectionForSettings(context: android.content.Context) = org.futo.voiceinput.recognition.RecognitionModelSelection(
-    context.getSetting(SPEECH_BACKEND), context.getSetting(MOONSHINE_MODEL_VARIANT),
-    context.getSetting(NEMOTRON_PROFILE), context.getSetting(ASR4ALL_VARIANT)
+    context.getSetting(SPEECH_BACKEND), context.getSetting(NEMOTRON_PROFILE), context.getSetting(ASR4ALL_VARIANT)
 )

@@ -28,7 +28,6 @@ import org.futo.voiceinput.R
 import org.futo.voiceinput.openURI
 import org.futo.voiceinput.theme.Typography
 import org.futo.voiceinput.BuildConfig
-import org.futo.voiceinput.migration.ConditionalModelUpdate
 import org.futo.voiceinput.settings.ConditionalUpdate
 import org.futo.voiceinput.settings.ENABLE_MULTILINGUAL
 import org.futo.voiceinput.settings.IS_ALREADY_PAID
@@ -46,7 +45,7 @@ import org.futo.voiceinput.settings.useDataStore
 @Composable
 fun ShareFeedbackOption(title: String = stringResource(R.string.send_feedback)) {
     val context = LocalContext.current
-    val feedbackUri = "https://github.com/Today20092/voice-input/issues/new"
+    val feedbackUri = "https://github.com/Palo007/voice-input/issues/new"
 
     val color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.75f)
     val icon = painterResource(id = R.drawable.mail)
@@ -71,7 +70,7 @@ fun ShareFeedbackOption(title: String = stringResource(R.string.send_feedback)) 
 @Composable
 fun IssueTrackerOption(title: String = stringResource(R.string.issue_tracker)) {
     val context = LocalContext.current
-    val issueTrackerUri = "https://github.com/Today20092/voice-input/issues"
+    val issueTrackerUri = "https://github.com/Palo007/voice-input/issues"
 
     NavigationItem(
         title = title,
@@ -117,7 +116,6 @@ fun HomeScreen(
 
         ConditionalUnpaidNoticeWithNav(navController)
         ConditionalUpdate()
-        ConditionalModelUpdate()
 
         SettingsSeparator(stringResource(R.string.settings_speech))
         NavigationItem(
@@ -139,7 +137,7 @@ fun HomeScreen(
 
         NavigationItem(
             title = "Transcript Cleanup",
-            subtitle = "Basic text cleanup and optional AI rewrite",
+            subtitle = "Optional AI rewrite",
             style = NavigationItemStyle.Misc,
             navigate = { navController.navigate(SettingsDestination.TranscriptCleanup.route) },
             icon = painterResource(R.drawable.edit)

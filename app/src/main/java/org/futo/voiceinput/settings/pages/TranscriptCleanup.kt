@@ -37,9 +37,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
-import org.futo.voiceinput.settings.HARPER_ENABLED
-import org.futo.voiceinput.settings.S1_MINI_ENABLED
-import org.futo.voiceinput.settings.SPEECH_BACKEND
 import org.futo.voiceinput.settings.ScreenTitle
 import org.futo.voiceinput.settings.ScrollableList
 import org.futo.voiceinput.settings.SettingsKey
@@ -47,19 +44,13 @@ import org.futo.voiceinput.settings.useDataStore
 
 @Composable
 fun TranscriptCleanupScreen(navController: NavHostController = rememberNavController()) {
-    val basicEnabled = useDataStore(HARPER_ENABLED).value
-    val rewriteEnabled = useDataStore(S1_MINI_ENABLED).value && useDataStore(SPEECH_BACKEND).value != "asr4all"
     ScrollableList {
         ScreenTitle("Transcript Cleanup", showBack = true, navController = navController)
         Column(
             Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            CleanupText("Choose how to clean up your text after you stop recording. Both options work offline.")
-            if (basicEnabled && rewriteEnabled) {
-                CleanupText("For eligible English text, AI rewrite runs first, then Basic text cleanup. Personal vocabulary corrections run last.")
-            }
-            HarperOptions()
+            CleanupText("Choose how to clean up your text after you stop recording. Cleanup works offline.")
             S1MiniOptions(showTitle = false)
         }
     }

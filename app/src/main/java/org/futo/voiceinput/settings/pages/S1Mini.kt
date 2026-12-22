@@ -141,7 +141,7 @@ fun S1MiniOptions(showTitle: Boolean = true) {
         CleanupDetails("What can it rewrite?") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CleanupText("Runs once after you stop recording. Can rewrite grammar and wording using the preferences below.")
-                CleanupText("English only. Assumes English when no language is reported; known non-English input is skipped. Works without Basic text cleanup.")
+                CleanupText("English only. Assumes English when no language is reported; known non-English input is skipped.")
                 CleanupText("Model: Q4_K_M · v1. Processing stays on your device.")
             }
         }

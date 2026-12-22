@@ -59,7 +59,7 @@ class ModelPresentationTest {
             "Transcription", "Languages", "Language selection", "Download size", "Model size",
             "Status", "Performance class", "Source", "License/attribution", "Version", "Model files"
         )
-        assertEquals(24, presentations.size)
+        assertEquals(22, presentations.size)
         assertEquals(presentations.size, presentations.map { it.description }.distinct().size)
         presentations.forEach { presentation ->
             assertEquals(presentation.title, labels, presentation.fields.map { it.first }.take(labels.size))
@@ -104,7 +104,6 @@ class ModelPresentationTest {
     fun catalogDistinguishesLiveBufferedLiveAndFinalOnlyRecognition() {
         val cards = RecognitionModelCatalog.cards.associateBy { it.id }
 
-        assertEquals(TranscriptionBehavior.LIVE, cards.getValue("moonshine").transcription)
         assertEquals(TranscriptionBehavior.LIVE, cards.getValue("nemotron").transcription)
         assertEquals(
             TranscriptionBehavior.BUFFERED_LIVE,
@@ -194,16 +193,6 @@ class ModelPresentationTest {
                 englishModel = ENGLISH_MODELS[0],
                 multilingualModel = MULTILINGUAL_MODELS[1],
                 multilingualEnabled = true
-            )
-        )
-        assertEquals(
-            "Moonshine Medium",
-            selectedRecognitionModelSummary(
-                runtimeId = "moonshine",
-                managedModel = RecognitionModelCatalog.moonshineMedium,
-                englishModel = ENGLISH_MODELS[0],
-                multilingualModel = MULTILINGUAL_MODELS[0],
-                multilingualEnabled = false
             )
         )
     }

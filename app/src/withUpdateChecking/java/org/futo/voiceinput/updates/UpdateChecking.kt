@@ -17,7 +17,7 @@ import org.futo.voiceinput.settings.LAST_UPDATE_CHECK_RESULT
 import org.futo.voiceinput.settings.getSetting
 import org.futo.voiceinput.settings.setSetting
 
-const val UPDATE_URL = "https://api.github.com/repos/Today20092/voice-input/releases/latest"
+const val UPDATE_URL = "https://api.github.com/repos/Palo007/voice-input/releases/latest"
 private val updateClient = OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).build()
 
 suspend fun checkForUpdate(): UpdateResult? {
@@ -25,7 +25,7 @@ suspend fun checkForUpdate(): UpdateResult? {
         val request = Request.Builder().url(UPDATE_URL)
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
-            .header("User-Agent", "Today20092-VoiceInput")
+            .header("User-Agent", "VoiceInput")
             .build()
 
         try {

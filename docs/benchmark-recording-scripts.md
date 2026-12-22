@@ -16,7 +16,7 @@ My appointment with Doctor Maya Patel is on Thursday, November nineteenth, at ni
 
 ## 03-technical-dictation
 
-I'm testing offline speech recognition on a Samsung Galaxy S twenty-five Ultra. The app supports Orukeet, Moonshine, Parakeet, Nemotron, and Whisper. Run the same audio through every model, measure initialization and decoding separately, and export a JSON report. If a model fails to load, record the error and continue. Before updating the README, check the reference transcript, word error rate, and memory measurements.
+I'm testing offline speech recognition on a Samsung Galaxy S twenty-five Ultra. The app supports Orukeet, Parakeet, Nemotron, and Whisper. Run the same audio through every model, measure initialization and decoding separately, and export a JSON report. If a model fails to load, record the error and continue. Before updating the README, check the reference transcript, word error rate, and memory measurements.
 
 ## 04-longer-natural-speech
 

@@ -12,7 +12,7 @@ class BenchmarkCatalogTest {
         assertEquals(RecognitionModelCatalog.models.size + ENGLISH_MODELS.size + MULTILINGUAL_MODELS.size, models.size)
         assertEquals(models.size, models.map { it.id }.distinct().size)
         assertTrue(models.all { it.supportsLanguage("en") })
-        assertFalse(models.first { it.managed?.runtimeId == "moonshine" }.supportsLanguage("ar"))
+        assertFalse(models.first { it.managed?.runtimeId == "parakeet_unified" }.supportsLanguage("ar"))
         assertTrue(models.first { it.managed?.runtimeId == "cohere" }.supportsLanguage("ar"))
         assertFalse(models.first { it.managed?.runtimeId == "cohere" }.supportsLanguage("xx"))
         val whistle = models.single { it.id == "whistle" }
@@ -20,6 +20,5 @@ class BenchmarkCatalogTest {
         for (language in listOf("en", "de", "fr", "es", "it", "nl", "pl")) assertTrue(whistle.supportsLanguage(language))
         assertFalse(whistle.supportsLanguage("ar"))
         assertFalse(whistle.supportsLanguage("xx"))
-        assertEquals("Moonshine Small", models.first { it.id == "moonshine-small" }.name)
     }
 }

@@ -19,7 +19,7 @@ Written after the issue #52 investigation (November 2026); details and numbers a
      only 0.3 dB.
    - Fix in place: [`parakeet/InputLevel.kt`](../app/src/main/java/org/futo/voiceinput/parakeet/InputLevel.kt)
      raises quiet input to -25 dBFS RMS before every offline Parakeet decode (peak-limited,
-     max +20 dB, never lowers). ASR4ALL, Moonshine, Nemotron and Whisper do **not** get it;
+     max +20 dB, never lowers). ASR4ALL, Nemotron and Whisper do **not** get it;
      if one of them shows "nothing detected" on quiet audio, check the level and consider the
      same treatment.
 2. **Language mismatch drops speech.** The Slovak fine-tune returns empty or garbled text for

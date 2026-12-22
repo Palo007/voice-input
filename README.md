@@ -119,7 +119,7 @@ This fork keeps FUTO's Android voice-input flow and adds:
   for text while you speak.
 - Recording history to copy transcripts and retry saved audio.
 - Personal dictionary corrections, bulk paste and text-file imports.
-- Optional local English cleanup with S1-mini by Superwhisper and Harper.
+- Optional local English cleanup with S1-mini by Superwhisper.
 - A microphone waveform, an optional bottom-positioned popup and local diagnostics.
 - On-device model comparison with reusable recordings, charts and saved reports.
 
@@ -138,7 +138,7 @@ ordinary dictation; fixed-audio timings do not measure live update latency.
 | Your use | Starting option |
 | --- | --- |
 | Everyday dictation in a supported European language | Orukeet |
-| Live English text | Moonshine Small |
+| Live English text | ASR4ALL Medium (included) |
 | Live English text with built-in cleanup | ASR4ALL Small, Medium or Large |
 | Live multilingual text | Nemotron 3.5 Multilingual |
 | Experimental final-only English recognition | Phonon 2 (186.6 MB download; separate CPU runtime) |
@@ -172,7 +172,7 @@ Personal Dictionary applies explicit text corrections. S1-mini provides optional
 English rewriting after recognition and is off by default. Turn it off for
 non-English dictation on models that cannot report a language.
 [Dictionary and cleanup instructions](docs/user-guide.md#personal-dictionary-and-cleanup)
-cover imports, language handling and Harper settings.
+cover imports and language handling.
 
 ## Known limits and help
 

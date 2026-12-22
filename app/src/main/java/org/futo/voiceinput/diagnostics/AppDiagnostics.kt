@@ -234,7 +234,6 @@ object AppDiagnostics {
         // Deliberately enumerate safe settings. Never serialize DataStore wholesale.
         val backend = context.getSetting(SPEECH_BACKEND).toSpeechBackendType()
         val variant = when (backend) {
-            SpeechBackendType.Moonshine -> context.getSetting(MOONSHINE_MODEL_VARIANT)
             SpeechBackendType.Nemotron -> context.getSetting(NEMOTRON_PROFILE)
             SpeechBackendType.Asr4all -> context.getSetting(ASR4ALL_VARIANT)
             else -> null
@@ -252,9 +251,6 @@ object AppDiagnostics {
             put("liveTextAtPauses", context.getSetting(LIVE_TEXT_AT_PAUSES))
             put("retranscribeWholeRecording", context.getSetting(RETRANSCRIBE_WHOLE_RECORDING))
             put("cleanupEnabled", context.getSetting(S1_MINI_ENABLED))
-            put("harperEnabled", context.getSetting(HARPER_ENABLED))
-            put("harperExplicitEnglish", context.getSetting(HARPER_EXPLICIT_ENGLISH))
-            put("harperVersion", "2.11.0")
             put("cleanupRuntime", context.getSetting(S1_MINI_RUNTIME).toS1MiniRuntime().id)
             put("audioHistoryEnabled", context.getSetting(AUDIO_HISTORY_ENABLED))
             put("unobtrusiveRecognizer", context.getSetting(UNOBTRUSIVE_RECOGNIZER))

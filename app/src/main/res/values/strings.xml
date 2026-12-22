@@ -134,7 +134,6 @@
     <string name="parakeet_download_required_body">The Parakeet speech model must be downloaded before voice input can run. This may incur data fees on mobile data.</string>
     <string name="download_model">Download Model</string>
     <string name="whisper_download_required_body">The selected Whisper model must be downloaded before voice input can run. This may incur data fees on mobile data.</string>
-    <string name="moonshine_download_required_body">The Moonshine streaming model must be downloaded before voice input can run. This may incur data fees on mobile data.</string>
     <plurals name="payment_text_1">
         <item quantity="one">You\'ve been using FUTO Voice Input Moonshine for <xliff:g name="days" example="1">%d</xliff:g> day. If you find this app useful, please consider paying to support future development of FUTO software.</item>
         <item quantity="other">You\'ve been using FUTO Voice Input Moonshine for <xliff:g name="days" example="30">%d</xliff:g> days. If you find this app useful, please consider paying to support future development of FUTO software.</item>
@@ -259,22 +258,9 @@
     <string name="custom_theme_light">Light</string>
     <string name="custom_theme_black">Black (AMOLED)</string>
     <string name="custom_theme_done">Done</string>
-    <string name="migration_screen">Migration Screen</string>
-    <string name="model_update_notice">Updating your models is required to continue using FUTO Voice Input Moonshine. The old inference engine has been deprecated in March 2024, and it has now been removed, while the new inference engine brings improvements.</string>
-    <string name="model_update_features_1">Better: Personal Dictionary feature\nFaster: up to ~6x faster depending on speaking length</string>
     <string name="support_thank_you_notice">Thank you for supporting FUTO Voice Input Moonshine!</string>
-    <string name="model_update_finish">Update has finished! To use the personal dictionary feature, visit the Model settings. If you have any feedback about the update, feel free to contact us.</string>
-    <string name="model_update">Model Update</string>
-    <string name="update_requires_your_attention">Update requires your attention</string>
-    <string name="model_update_question">Would you like to update them now or later?\n(This may incur data fees if you\'re using mobile data instead of Wi-Fi). If updating is not possible at this time, you can also disable all languages except English and select the smallest model which is builtin.</string>
-    <string name="update_later">Later</string>
-    <string name="update_now">Update now</string>
-    <string name="model_update_network_error_1">There was a network error attempting to fetch the new model info. If you don\'t have internet right now, you can return to this screen later.</string>
-    <string name="model_update_network_error_2">If you\'ve blocked network permission for the app, please re-enable it temporarily to do the model update.</string>
-    <string name="check_permissions">Check permissions</string>
     <string name="use_beam_search">Use beam search</string>
     <string name="recommended">Recommended</string>
-    <string name="new_model_features_tip">Models have been updated for better accuracy and faster performance. You can now also add words/phrases in the personal dictionary. If you have any issues or feedback after this change please contact us.</string>
     <string name="personal_dictionary_placeholder">One preferred word or phrase per line. Use heard phrase => preferred phrase for exact corrections, for example: photo => FUTO</string>
     <string name="personal_dictionary">Personal Dictionary</string>
     <string name="dictionary_help">Words and phrases are corrected after recognition and optional transcript cleanup, including with Orukeet. This does not train the recognition model. Use an exact mapping when it hears a different phrase.</string>
@@ -347,7 +333,7 @@
     <string name="voice_commands_slovak">Slovak (with SK | EN set to SK)</string>
     <string name="voice_commands_literal_word">Say "%1$s" before a phrase to type its words instead.</string>
     <string name="voice_commands_literal_help">Punctuation said at the start of a dictation joins the text before the cursor, replacing a space or the period the model added.</string>
-    <string name="voice_commands_fields_help">New lines only go into multi-line fields; single-line fields ignore them. Email and web address fields get no spaces or capitals and turn "at", "dot" and "slash" into symbols. Number and phone fields keep only digits. Commands are not used in these fields.</string>
+    <string name="voice_commands_fields_help">New lines only go into multi-line fields; single-line fields ignore them. Email fields get no spaces or capitals and turn "at" and "dot" into symbols. Web address fields do this only when you say "dot", "slash" or "colon"; a search keeps its spaces. Number and phone fields keep only digits. Commands are not used in these fields.</string>
     <string name="voice_commands_private_help">In password fields and fields that ask for no personalized learning, personal vocabulary, audio history and delete commands are always off.</string>
     <string name="voice_commands_mappings_help">Change any phrase below: type your own on the right and it replaces the built-in one. Separate several phrases with commas, for example "koma, comma". Leave a field empty to keep the built-in phrase. Your own mappings type any text you choose. Pick words your model recognizes reliably and that you would not otherwise dictate; check Audio history to see how the model writes them.</string>
     <string name="voice_commands_column_builtin">Built-in</string>
@@ -368,7 +354,7 @@
     <string name="voice_command_delete_that">delete the last sentence (delete command)</string>
     <string name="voice_command_undo_dictation">delete the whole dictation (delete command)</string>
     <string name="edit_buttons_while_dictating_title">Editing buttons while dictating</string>
-    <string name="edit_buttons_while_dictating_description">Needs Live text at pauses and Parakeet TDT V3, Orukeet, Parakeet Ultra or the Slovak model (with SK | EN, both sides). The keyboard dictation screen then shows buttons to delete a character or a word, to type a period or a space, to make the last capital letter small, and an ABC button for letter keys. A tap makes the text recognized so far permanent, and new speech is added after it. Transcript cleanup (S1 and Harper) is off for these dictations.</string>
+    <string name="edit_buttons_while_dictating_description">Needs Live text at pauses and Parakeet TDT V3, Orukeet, Parakeet Ultra or the Slovak model (with SK | EN, both sides). The keyboard dictation screen then shows buttons to delete a character or a word, to type a period or a space, to make the last capital letter small, and an ABC button for letter keys. A tap makes the text recognized so far permanent, and new speech is added after it. Transcript cleanup is off for these dictations.</string>
     <string name="dictation_edit_delete_character">Delete one character</string>
     <string name="dictation_edit_delete_word">Delete one word</string>
     <string name="dictation_edit_period">Type a period</string>

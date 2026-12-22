@@ -24,7 +24,7 @@ import org.junit.Test
 
 class RecognitionModelNoticeTest {
     @get:Rule val compose = createComposeRule()
-    private val old = RecognitionModelCatalog.moonshineSmall.copy(version = "fixture-old")
+    private val old = RecognitionModelCatalog.parakeetUnified.copy(version = "fixture-old")
     private val next = old.copy(version = "fixture-new", supportedOlderVersions = listOf(old))
 
     @Test fun noticesFollowRepairUpgradeDismissalAndActivationWithoutAutomaticDownload() {

@@ -10,7 +10,7 @@ import verify_native_packaging as packaging
 
 
 class PinnedRuntimeTest(unittest.TestCase):
-    def test_missing_build_id_is_only_allowed_when_requested(self):
+    def test_missing_build_id_is_rejected(self):
         output = "LOAD 0x0 0x0 0x0 0x100 0x100 R E 0x4000\n"
         with (
             tempfile.TemporaryDirectory() as temporary,
@@ -18,11 +18,6 @@ class PinnedRuntimeTest(unittest.TestCase):
         ):
             with self.assertRaisesRegex(ValueError, "missing build ID"):
                 packaging.inspect(b"fixture", "readelf", Path(temporary))
-            _, alignment, build_id = packaging.inspect(
-                b"fixture", "readelf", Path(temporary), allow_missing_build_id=True
-            )
-            self.assertEqual(alignment, [0x4000])
-            self.assertIsNone(build_id)
 
     def test_load_segments_are_still_required_for_pinned_runtime(self):
         with (
@@ -32,9 +27,7 @@ class PinnedRuntimeTest(unittest.TestCase):
             ),
         ):
             with self.assertRaisesRegex(ValueError, "LOAD segments"):
-                packaging.inspect(
-                    b"fixture", "readelf", Path(temporary), allow_missing_build_id=True
-                )
+                packaging.inspect(b"fixture", "readelf", Path(temporary))
 
     def test_verified_payload_passes_and_changed_payload_is_rejected(self):
         payload = b"verified runtime fixture"
@@ -47,11 +40,6 @@ class PinnedRuntimeTest(unittest.TestCase):
                 packaging.verify_pinned_payload(name, payload)
                 with self.assertRaisesRegex(ValueError, "Pinned payload bytes changed"):
                     packaging.verify_pinned_payload(name, payload + b"changed")
-
-    def test_plain_cleanup_passes_and_speculative_cleanup_is_rejected(self):
-        packaging.verify_pinned_payload("libs1mini.so", b"ordinary greedy cleanup")
-        with self.assertRaisesRegex(ValueError, "speculation must remain disabled"):
-            packaging.verify_pinned_payload("libs1mini.so", b"report ngramPoolBytes")
 
 
 if __name__ == "__main__":

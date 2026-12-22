@@ -491,7 +491,6 @@ abstract class RecognizerView {
     abstract fun requestPermission()
     abstract fun requestParakeetModelDownload()
     abstract fun requestRecognitionModelDownload(model: RecognitionModel)
-    abstract fun requestMoonshineModelDownload()
     abstract fun requestWhisperModelDownload(models: List<ModelData>)
 
     abstract fun decodingStarted()
@@ -794,22 +793,6 @@ abstract class RecognizerView {
                     RecognizeModelDownloadRequired(
                         body = context.getString(R.string.download_required_body),
                         onDownload = { requestRecognitionModelDownload(model) }
-                    )
-                }
-            }
-        }
-
-        override fun needMoonshineModelDownload() {
-            setContent {
-                this@RecognizerView.RoutingWindow(
-                    onClose = { cancelRecognizer() },
-                    onFinish = { requestMoonshineModelDownload() },
-                    onPauseVAD = { },
-                    allowClick = false
-                ) {
-                    RecognizeModelDownloadRequired(
-                        body = context.getString(R.string.moonshine_download_required_body),
-                        onDownload = { requestMoonshineModelDownload() }
                     )
                 }
             }

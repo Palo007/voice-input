@@ -25,7 +25,6 @@ import org.futo.voiceinput.parakeet.WARM_PARAKEET_RUNTIMES
 import org.futo.voiceinput.parakeet.acquireParakeetRuntime
 import org.futo.voiceinput.parakeet.releaseParakeetArtifacts
 import org.futo.voiceinput.parakeet.releaseParakeetRuntime
-import org.futo.voiceinput.settings.MOONSHINE_MODEL_VARIANT
 import org.futo.voiceinput.settings.ASR4ALL_VARIANT
 import org.futo.voiceinput.settings.NEMOTRON_PROFILE
 import org.futo.voiceinput.settings.SPEECH_BACKEND
@@ -36,7 +35,6 @@ import java.io.File
 
 data class RecognitionModelSelection(
     val runtimeId: String,
-    val moonshineVariantId: String? = null,
     val nemotronVariantId: String? = null,
     val asr4allVariantId: String? = null
 )
@@ -69,7 +67,6 @@ class RecognitionModelLifecycle(
         verifyHashes: Boolean = false
     ): RecognitionModelReadiness? {
         val variantId = when (selection.runtimeId) {
-            "moonshine" -> selection.moonshineVariantId
             "nemotron" -> selection.nemotronVariantId
             "asr4all" -> org.futo.voiceinput.asr4all.Asr4allModels.selected(selection.asr4allVariantId ?: "m").variantId
             else -> null
@@ -296,9 +293,6 @@ internal suspend fun SpeechBackend.loadOrCloseOnFailure(
 
 fun Context.updateRecognitionModelSelection(selection: RecognitionModelSelection) {
     selection.asr4allVariantId?.let { setSettingBlocking(ASR4ALL_VARIANT.key, it) }
-    selection.moonshineVariantId?.let {
-        setSettingBlocking(MOONSHINE_MODEL_VARIANT.key, it)
-    }
     selection.nemotronVariantId?.let {
         setSettingBlocking(NEMOTRON_PROFILE.key, it)
     }

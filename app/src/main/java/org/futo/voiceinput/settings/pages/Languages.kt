@@ -19,14 +19,12 @@ import org.futo.voiceinput.MULTILINGUAL_MODELS
 import org.futo.voiceinput.R
 import org.futo.voiceinput.cohere.CohereLanguage
 import org.futo.voiceinput.cohere.toCohereLanguage
-import org.futo.voiceinput.moonshine.toMoonshineModelVariant
 import org.futo.voiceinput.nemotron.NEMOTRON_MULTILINGUAL_LANGUAGES
 import org.futo.voiceinput.nemotron.toNemotronLanguageCode
 import org.futo.voiceinput.nemotron.toNemotronProfile
 import org.futo.voiceinput.recognition.RecognitionModel
 import org.futo.voiceinput.recognition.RecognitionModelCatalog
 import org.futo.voiceinput.settings.COHERE_LANGUAGE
-import org.futo.voiceinput.settings.MOONSHINE_MODEL_VARIANT
 import org.futo.voiceinput.settings.NEMOTRON_PROFILE
 import org.futo.voiceinput.settings.NEMOTRON_MULTILINGUAL_LANGUAGE
 import org.futo.voiceinput.settings.SettingRadio
@@ -87,7 +85,6 @@ fun LanguagesScreen(
         WhisperLanguagesScreen(navController)
     } else {
         val variant = when (backend) {
-            SpeechBackendType.Moonshine -> useDataStore(MOONSHINE_MODEL_VARIANT).value.toMoonshineModelVariant().id
             SpeechBackendType.Nemotron -> useDataStore(NEMOTRON_PROFILE).value.toNemotronProfile().id
             SpeechBackendType.Asr4all -> org.futo.voiceinput.asr4all.Asr4allModels.selected(
                 useDataStore(org.futo.voiceinput.settings.ASR4ALL_VARIANT).value).variantId

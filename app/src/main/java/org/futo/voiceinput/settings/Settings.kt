@@ -2,6 +2,7 @@ package org.futo.voiceinput.settings
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -23,7 +24,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.futo.voiceinput.BuildConfig
-import org.futo.voiceinput.moonshine.MoonshineModelVariant
 import org.futo.voiceinput.nemotron.NemotronProfile
 import org.futo.voiceinput.theme.presets.DevThemeYellow
 import org.futo.voiceinput.theme.presets.VoiceInputTheme
@@ -112,7 +112,16 @@ fun <T> LifecycleOwner.deferSetSetting(key: SettingsKey<T>, value: T): Job {
 }
 
 
-val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
+/** A saved choice of a removed engine becomes the default, so Model Options shows a usable model. */
+internal object RemovedEngineMigration : DataMigration<Preferences> {
+    override suspend fun shouldMigrate(currentData: Preferences) = currentData[SPEECH_BACKEND.key] == "moonshine"
+    override suspend fun migrate(currentData: Preferences): Preferences =
+        currentData.toMutablePreferences().apply { this[SPEECH_BACKEND.key] = SPEECH_BACKEND.default }
+    override suspend fun cleanUp() = Unit
+}
+
+val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "settings", produceMigrations = { listOf(RemovedEngineMigration) })
 val ENABLE_SOUND = SettingsKey(booleanPreferencesKey("enable_sounds"), true)
 /**
  * IME only: a tap outside the keyboard, leaving the field, switching apps or locking the screen
@@ -139,7 +148,6 @@ enum class SpeechBackendType(val id: String) {
     Whistle("whistle"),
     Nemotron("nemotron"),
     Cohere("cohere"),
-    Moonshine("moonshine"),
     Asr4all("asr4all"),
     WhisperGGML("whisper_ggml")
 }
@@ -150,8 +158,6 @@ fun String.toSpeechBackendType(): SpeechBackendType {
 
 val SPEECH_BACKEND = SettingsKey(stringPreferencesKey("speech_backend"), SpeechBackendType.Asr4all.id)
 val ASR4ALL_VARIANT = SettingsKey(stringPreferencesKey("asr4all_variant"), "m")
-val MOONSHINE_MODEL_VARIANT =
-    SettingsKey(stringPreferencesKey("moonshine_model_variant"), MoonshineModelVariant.Small.id)
 val NEMOTRON_PROFILE =
     SettingsKey(stringPreferencesKey("nemotron_profile"), NemotronProfile.Balanced.id)
 val NEMOTRON_MULTILINGUAL_LANGUAGE =
@@ -241,8 +247,6 @@ fun String.toS1MiniWarmDuration() =
 
 val S1_MINI_ENABLED = SettingsKey(booleanPreferencesKey("s1_mini_enabled"), false)
 val S1_MINI_SKIP_SHORT_TRANSCRIPTS = SettingsKey(booleanPreferencesKey("s1_mini_skip_short_transcripts"), false)
-val HARPER_ENABLED = SettingsKey(booleanPreferencesKey("harper_enabled"), false)
-val HARPER_EXPLICIT_ENGLISH = SettingsKey(booleanPreferencesKey("harper_explicit_english"), false)
 val S1_MINI_TRANSCRIPT_DIAGNOSTICS =
     SettingsKey(booleanPreferencesKey("s1_mini_transcript_diagnostics"), false)
 val S1_MINI_STYLING =
@@ -323,5 +327,3 @@ val CUSTOM_THEME_COLOR = SettingsKey(intPreferencesKey("custom_theme_color"), 0x
 val CUSTOM_THEME_MODE = SettingsKey(stringPreferencesKey("custom_theme_mode"), "system")
 
 val BEAM_SEARCH = SettingsKey(key = booleanPreferencesKey("use_beam_search"), default = true)
-val MODELS_MIGRATED = SettingsKey(key = booleanPreferencesKey("models_migrated_1"), default = false)
-val DISMISS_MIGRATION_TIP = SettingsKey(key = booleanPreferencesKey("dismiss_migration_tip"), default = false)

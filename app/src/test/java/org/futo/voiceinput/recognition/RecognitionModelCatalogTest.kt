@@ -18,7 +18,7 @@ class RecognitionModelCatalogTest {
     fun catalogHasCompleteImmutableManifests() {
         val models = RecognitionModelCatalog.models
 
-        assertEquals(14, RecognitionModelCatalog.cards.size)
+        assertEquals(13, RecognitionModelCatalog.cards.size)
         assertEquals("orukeet-v0.1.0", RecognitionModelCatalog.defaultModel.id)
         assertTrue(models.isNotEmpty())
         models.forEach { model ->
@@ -28,9 +28,6 @@ class RecognitionModelCatalogTest {
             model.artifacts.forEach { artifact ->
                 assertTrue(artifact.url.startsWith("https://"))
                 assertFalse(artifact.url.contains("/main/"))
-                if (artifact.url.contains("download.moonshine.ai")) {
-                    assertTrue(artifact.url.contains("?generation="))
-                }
                 assertEquals(64, artifact.sha256.length)
                 assertTrue(artifact.sizeBytes > 0L)
             }
@@ -196,8 +193,22 @@ class RecognitionModelCatalogTest {
         }.exceptionOrNull()
         assertTrue(selectedDeletion is SelectedModelDeletionException)
 
-        store.delete(model, selectedModelId = "moonshine-small") {}
+        store.delete(model, selectedModelId = "another-model") {}
         assertFalse(directory.exists())
+    }
+
+    @Test
+    fun removedEngineModelsAreDeletedAndOtherFilesKept() {
+        val root = temporaryFolder.root
+        val removed = listOf("moonshine-small-streaming-en", "moonshine-medium-streaming-en",
+            ".moonshine-small-streaming-en.previous")
+        val kept = listOf("parakeet-tdt", "moonshine-other")
+        (removed + kept).forEach { File(root, it).apply { mkdirs() }.resolve("model.bin").writeText("x") }
+
+        RecognitionModelStore(root).deleteRemovedModels()
+
+        removed.forEach { assertFalse(it, File(root, it).exists()) }
+        kept.forEach { assertTrue(it, File(root, it).resolve("model.bin").exists()) }
     }
 
     @Test

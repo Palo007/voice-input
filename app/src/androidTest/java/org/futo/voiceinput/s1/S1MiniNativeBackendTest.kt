@@ -13,6 +13,7 @@ class S1MiniNativeBackendTest {
     fun packagedCpuBackendIsDiscoverableFromAndroidNativeLibraryDirectory() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val backends = S1MiniNative.availableBackends(context.applicationInfo.nativeLibraryDir)
+            .map { it.decodeToString() }
 
         assertTrue("Expected a CPU backend, found $backends", backends.any { it.startsWith("cpu:") })
     }

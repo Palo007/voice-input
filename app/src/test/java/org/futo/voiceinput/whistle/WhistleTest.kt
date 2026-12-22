@@ -6,7 +6,6 @@ import org.futo.voiceinput.settings.SpeechBackendType
 import org.futo.voiceinput.settings.toSpeechBackendType
 import org.futo.voiceinput.settings.pages.presentRecognitionModel
 import org.futo.voiceinput.s1.S1MiniEnglishGate
-import org.futo.voiceinput.harper.HarperEnglishGate
 import org.junit.Assert.*
 import org.junit.Assume.assumeNotNull
 import org.junit.Rule
@@ -34,8 +33,6 @@ class WhistleTest {
         assertEquals(2, presentation.informationLinks.size)
         for (language in listOf(null, "en", "de", "fr", "es", "it", "nl", "pl")) {
             assertEquals(language == "en", S1MiniEnglishGate.isEstablishedEnglish(
-                SpeechBackendType.Whistle, language, null, "", "auto", emptySet()))
-            assertEquals(language == "en", HarperEnglishGate.isEstablishedEnglish(
                 SpeechBackendType.Whistle, language, null, "", "auto", emptySet()))
         }
     }

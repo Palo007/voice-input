@@ -88,7 +88,7 @@ class ModelComparisonUiTest {
         compose.onNodeWithText("Compare selected models").performScrollTo().assertIsNotEnabled()
         compose.onNodeWithText("Recording tips and file limits").performScrollTo().performClick()
         compose.onNodeWithText("Up to 8 recordings", substring = true).performScrollTo().assertIsDisplayed()
-        val candidate = model.models.first { it.managed?.runtimeId == "moonshine" }
+        val candidate = model.models.first { it.managed?.runtimeId == "nemotron" }
         compose.onNodeWithText(candidate.name).performScrollTo().assertIsOff().performClick().assertIsOn()
         compose.runOnIdle { assertTrue(candidate.id in model.selected) }
         capture(activity, "dark-models")

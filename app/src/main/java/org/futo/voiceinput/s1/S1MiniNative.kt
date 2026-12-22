@@ -5,18 +5,18 @@ internal object S1MiniNative {
         System.loadLibrary("s1mini")
     }
 
-    /** Returns [cleanedText, nativeMetricsJson]. */
+    /** Returns [cleanedText, nativeMetricsJson]. All text crosses JNI as UTF-8 bytes. */
     external fun normalize(
         nativeLibraryDir: String,
         modelPath: String,
-        prompt: String,
+        prompt: ByteArray,
         contextSize: Int,
         maxNewTokens: Int,
         threads: Int,
         runtime: String
-    ): Array<String>
+    ): Array<ByteArray>
 
     external fun cancel()
     external fun unload()
-    external fun availableBackends(nativeLibraryDir: String): Array<String>
+    external fun availableBackends(nativeLibraryDir: String): Array<ByteArray>
 }

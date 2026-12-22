@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.futo.voiceinput.history.AudioHistoryCleanupService
 import org.futo.voiceinput.history.purgeAudioHistory
+import org.futo.voiceinput.recognition.RecognitionModelStore
 import org.acra.config.dialog
 import org.acra.config.httpSender
 import org.acra.data.StringFormat
@@ -22,6 +23,7 @@ class CrashLoggingApplication : Application() {
         CoroutineScope(Dispatchers.IO).launch {
             runCatching { S1MiniDiagnostics.purgeTranscriptCaptures(this@CrashLoggingApplication) }
             runCatching { purgeAudioHistory() }
+            runCatching { RecognitionModelStore(filesDir).deleteRemovedModels() }
         }
     }
 

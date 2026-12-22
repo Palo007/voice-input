@@ -29,8 +29,6 @@ class ModelReleaseScreenshotsTest {
         saved = compose.activity.dataStore.data.first()
         compose.activity.dataStore.edit {
             it[SPEECH_BACKEND.key] = "orukeet"
-            it[MODELS_MIGRATED.key] = true
-            it[DISMISS_MIGRATION_TIP.key] = true
         }
         compose.setContent {
             UixThemeAuto {

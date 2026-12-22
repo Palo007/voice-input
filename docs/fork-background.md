@@ -33,8 +33,8 @@ The table below is a **historical comparison with the older standalone app**, at
 | Area | Original FUTO Voice Input | This fork | Change |
 | --- | --- | --- | --- |
 | Android integration | Voice IME and floating activity for compatible keyboards and apps. | Keeps those entry points and the familiar recording flow. | Retained |
-| Offline recognition | Local Whisper-based recognition with downloadable English and multilingual models. | Keeps Whisper and adds Orukeet, Moonshine, Parakeet, Nemotron, and Cohere. Orukeet is the default for new installs. | Expanded |
-| Text while speaking | Existing Whisper partial-decode output. | Adds Moonshine and Nemotron streaming, plus Parakeet Unified buffered live updates. Final-only models remain available. | Expanded |
+| Offline recognition | Local Whisper-based recognition with downloadable English and multilingual models. | Keeps Whisper and adds Orukeet, Parakeet, Nemotron, and Cohere. Orukeet is the default for new installs. | Expanded |
+| Text while speaking | Existing Whisper partial-decode output. | Adds ASR4ALL and Nemotron streaming, plus Parakeet Unified buffered live updates. Final-only models remain available. | Expanded |
 | Model and language selection | Whisper model sizes and language settings. | Adds model-family choices, streaming profiles, Cohere's explicit language selector, and Nemotron multilingual options. | Expanded |
 | Personal dictionary | A text field for personal vocabulary in Model Options. | Adds a dedicated page, explicit `heard => preferred` corrections, bulk paste, UTF-8 import, duplicate checks, and previews. | Expanded |
 | Recording history | No dedicated saved-recording history page in the reviewed upstream settings. | Adds local audio backups, transcript previews, retranscription, copying, retention controls, and safe bulk clearing. | Added |
@@ -63,7 +63,7 @@ Model weights have their own terms, separate from the app:
 - Parakeet Redux: CC BY 4.0 weights by Moondream derived from NVIDIA Parakeet, with a pinned MIT parakeet.cpp runtime. See the [Redux comparison and attribution](parakeet-redux-comparison.md).
 - Orukeet: CC BY-SA 4.0, with Oruk AI and NVIDIA Parakeet attribution. The installer preserves `LICENSE-WEIGHTS` and `NOTICE.md` from the pinned package.
 - Parakeet TDT: CC BY 4.0. Parakeet Unified and Nemotron English: NVIDIA Open Model License. Nemotron 3.5 Multilingual: OpenMDW-1.1.
-- Moonshine: model metadata lists MIT. Cohere Transcribe: Apache 2.0.
+- Cohere Transcribe: Apache 2.0.
 - **S1-mini by Superwhisper:** Apache 2.0 with the publisher's naming condition. See the [model notice](third-party/S1-mini-NOTICE.md).
 
 [Sherpa-ONNX](https://github.com/k2-fsa/sherpa-onnx) supplies the runtime and many converted speech-model packages. S1-mini uses pinned [llama.cpp](https://github.com/ggml-org/llama.cpp) code under MIT, with Khronos OpenCL headers and loader under their upstream licenses. Model source links and attribution are also available in the app.

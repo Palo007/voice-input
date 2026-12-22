@@ -32,7 +32,7 @@ class RecognitionLanguagePresentationTest {
 
     @Test
     fun englishModelsDoNotOfferLanguageDetectionOrSelection() {
-        listOf("moonshine", "nemotron", "parakeet_unified").forEach { runtime ->
+        listOf("nemotron", "parakeet_unified").forEach { runtime ->
             RecognitionModelCatalog.models.filter {
                 it.runtimeId == runtime && it.variantId != "multilingual"
             }.forEach { model ->

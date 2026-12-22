@@ -1,3 +1,5 @@
 <resources>
+    <style name="Theme.RecognizerDialog" parent="android:Theme.Material.Dialog" />
+
     <!-- Base application theme. -->
 </resources>

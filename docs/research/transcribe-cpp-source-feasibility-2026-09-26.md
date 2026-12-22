@@ -68,6 +68,8 @@ Next work may evaluate the pinned public candidate in an isolated ARM64 build, w
 
 ## Public adapter preparation, 2026-09-28
 
+Note, 2026-12-22: the experiment under `tools/transcribe_experiment/` has been removed. Git history keeps it.
+
 The [isolated experiment](../../tools/transcribe_experiment/README.md) now implements final-only `SpeechBackend` calls using the pinned public source. Its own CMake configure tree uses static CPU dependencies and a distinct JNI library with an export allowlist. It does not enter the app source sets, change model selection, share S1's GGML targets or claim ASR4ALL compatibility.
 
 The source archive SHA-256 was independently rechecked against the observation above. Three host tests passed using JDK 21.0.10, Gradle 8.11.1, Kotlin 2.1.0 and coroutines 1.9.0 via `gradlew.bat -p tools/transcribe_experiment test --max-workers=2 --no-daemon`. They cover canceled loading, invalid model/language rejection, full 121-second audio handoff, repeated success/failure, cancellation before release, suppression of canceled text and idempotent close. The controlled session double never loads native code. The initial cancellation test failed to compile before the adapter existed and passed after implementation.

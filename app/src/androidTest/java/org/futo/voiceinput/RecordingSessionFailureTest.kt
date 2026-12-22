@@ -44,7 +44,6 @@ class RecordingSessionFailureTest {
             base.setSetting(S1_MINI_ENABLED, true)
             base.setSetting(S1_MINI_TRANSCRIPT_DIAGNOSTICS, true)
             base.setSetting(S1_MINI_SKIP_SHORT_TRANSCRIPTS, false)
-            base.setSetting(HARPER_ENABLED, false)
             session.attach(FailingBackend(null, result = "", retiring = retiring))
             val decoding = session.beginFinishing()
             withTimeout(10_000) { retiring.await() }
@@ -76,7 +75,6 @@ class RecordingSessionFailureTest {
             base.setSetting(S1_MINI_ENABLED, true)
             base.setSetting(S1_MINI_TRANSCRIPT_DIAGNOSTICS, true)
             base.setSetting(S1_MINI_SKIP_SHORT_TRANSCRIPTS, false)
-            base.setSetting(HARPER_ENABLED, false)
             session.attach(FailingBackend(null, result = ""))
             withTimeout(10_000) { session.decode() }
 
@@ -333,7 +331,6 @@ class RecordingSessionFailureTest {
         override fun loading() = Unit
         override fun needParakeetModelDownload() = Unit
         override fun needRecognitionModelDownload(model: RecognitionModel) = Unit
-        override fun needMoonshineModelDownload() = Unit
         override fun needWhisperModelDownload(models: List<ModelData>) = Unit
         override fun needPermission() = Unit
         override fun permissionRejected() = Unit

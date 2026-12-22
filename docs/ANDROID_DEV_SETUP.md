@@ -95,7 +95,7 @@ kotlin.daemon.jvmargs=-Xmx1g
 
 ## Project: voice-input (FUTO Voice Input fork), set up 2026-11-05
 
-This repo needs much more than the sample app: SDK 36, NDK 28.2, CMake, Rust 1.98.1 and a Gradle daemon pinned to JDK 21.
+This repo needs much more than the sample app: SDK 36, NDK 28.2, CMake and a Gradle daemon pinned to JDK 21.
 
 ### One-command build
 ```bash
@@ -103,7 +103,7 @@ This repo needs much more than the sample app: SDK 36, NDK 28.2, CMake, Rust 1.9
 /root/build-voice-input.sh :app:testDevDebugUnitTest
 # then watch: until grep -q BUILD_EXIT /tmp/vi-build.log; do sleep 10; done
 ```
-APK: `app/build/outputs/apk/dev/debug/`. A cold native build (llama.cpp, ggml, Harper Rust, ~550 ninja steps) takes a long time. Incremental Kotlin-only builds are fast.
+APK: `app/build/outputs/apk/dev/debug/`. A cold native build (llama.cpp, ggml, ~550 ninja steps) takes a long time. Incremental Kotlin-only builds are fast.
 
 ### What was installed and why
 | Item | How | Gotcha |
@@ -112,7 +112,6 @@ APK: `app/build/outputs/apk/dev/debug/`. A cold native build (llama.cpp, ggml, H
 | Build-tools 36.0.0 | `build-tools_r36_linux.zip` (inner dir `android-16`) → `build-tools/36.0.0` | Native tools replaced with the aarch64 static ones from `34.0.0` |
 | NDK 28.2.13676358 (r28c) | `HomuHomu833/android-ndk-custom` release `r28`, asset `android-ndk-r28c-aarch64-linux-musl.tar.xz` → `ndk/28.2.13676358` | Google ships x86_64 only. BusyBox `tar` can't unpack this xz: `apk add xz` and use `xz -dc ... \| tar -x`. `prebuilt/linux-x86_64` is a symlink to `linux-arm64`, so AGP finds it. |
 | CMake "3.22.1" | AGP auto-installs the SDK package (x86_64). Its `bin/{cmake,ctest,cpack,ninja}` are now symlinks to `/usr/bin` (CMake 4.2, `apk add ninja`). Originals kept as `*.x86`. | CMake 4 needs `CMAKE_POLICY_VERSION_MINIMUM=3.5` |
-| Rust 1.98.1 + `aarch64-linux-android` | `rustup-init` for `aarch64-unknown-linux-musl`, `--profile minimal` | `~/.cargo/config.toml` has `net.git-fetch-with-cli = true`. libgit2 fails under PRoot with `refs/commit/.l2s...lock is not valid`. If Gradle still hits it, run `cargo fetch --locked` in `app/src/main/rust/harper_android` once. |
 | Submodules | `git submodule update --init --recursive` | |
 | `local.properties` | `sdk.dir=/root/android-sdk` (gitignored) | |
 

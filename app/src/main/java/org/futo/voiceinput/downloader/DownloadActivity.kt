@@ -164,14 +164,14 @@ internal fun incompleteDownloads(
 
 val EXAMPLE_MODELS = listOf(
     ModelInfo(
-        name = "tiny-encoder-xatn.tflite",
+        name = "tiny_en_acft_q8_0.bin",
         url = "example.com",
         size = 56L * 1024L * 1024L,
         progress = 0.5f,
         error = true
     ),
     ModelInfo(
-        name = "tiny-decoder.tflite",
+        name = "tiny_acft_q8_0.bin",
         url = "example.com",
         size = 73L * 1024L * 1024L,
         progress = 0.3f,

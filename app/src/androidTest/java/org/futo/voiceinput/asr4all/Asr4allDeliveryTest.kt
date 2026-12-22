@@ -36,7 +36,6 @@ class Asr4allDeliveryTest {
                 it[ENABLE_SOUND.key] = false
                 it[IS_VAD_ENABLED.key] = false
                 it[S1_MINI_ENABLED.key] = true
-                it[HARPER_ENABLED.key] = false
             }
             lateinit var editor: EditText
             lateinit var insertion: ImeInsertionSession

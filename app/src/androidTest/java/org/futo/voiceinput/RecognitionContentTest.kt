@@ -138,8 +138,8 @@ class RecognitionContentTest {
         compose.onNodeWithTag("recognition-waveform").assertDoesNotExist()
         compose.runOnIdle { state.value = state.value.end() }
         compose.onNodeWithText("Still speaking").assertDoesNotExist()
-        compose.runOnIdle { state.value = state.value.start("Moonshine").recording() }
-        compose.onNodeWithText("Model: Moonshine").assertIsDisplayed()
+        compose.runOnIdle { state.value = state.value.start("Nemotron").recording() }
+        compose.onNodeWithText("Model: Nemotron").assertIsDisplayed()
         compose.onNodeWithText("Still speaking").assertDoesNotExist()
     }
 
