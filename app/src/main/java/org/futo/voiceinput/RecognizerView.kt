@@ -2,12 +2,16 @@ package org.futo.voiceinput
 
 import org.futo.voiceinput.diagnostics.DiagnosticFailure
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION
 import android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION
 import android.media.SoundPool
+import android.os.Build
+import android.os.PersistableBundle
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
@@ -47,6 +51,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -65,6 +72,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -81,7 +89,6 @@ import org.futo.voiceinput.settings.setSetting
 import org.futo.voiceinput.diagnostics.DiagnosticLanguageProbe
 import org.futo.voiceinput.diagnostics.KeyboardLanguageProbe
 import org.futo.voiceinput.recognition.DictationLanguage
-import org.futo.voiceinput.recognition.LanguageRouting
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.contentDescription
@@ -90,8 +97,11 @@ import org.futo.voiceinput.settings.LANGUAGE_TOGGLES
 import org.futo.voiceinput.settings.MANUALLY_SELECT_LANGUAGE
 import org.futo.voiceinput.settings.SETTINGS_DESTINATION_EXTRA
 import org.futo.voiceinput.settings.SettingsActivity
+import org.futo.voiceinput.settings.SpeechBackendType
+import org.futo.voiceinput.settings.SPEECH_BACKEND
 import org.futo.voiceinput.settings.VERBOSE_PROGRESS
 import org.futo.voiceinput.settings.getSetting
+import org.futo.voiceinput.settings.toSpeechBackendType
 import org.futo.voiceinput.theme.Typography
 
 fun Modifier.recognizerSurfaceClickable(disabled: Boolean, onPauseVAD: (Boolean) -> Unit, onFinish: () -> Unit): Modifier = composed {
@@ -272,7 +282,7 @@ fun SelectLanguage(languages: Set<String>, onSelected: (String) -> Unit) {
 }
 
 @Composable
-fun ColumnScope.RecognizeLoadingCircle(text: String = "Initializing...") {
+fun ColumnScope.RecognizeLoadingCircle(text: String) {
     CircularProgressIndicator(
         modifier = Modifier.align(Alignment.CenterHorizontally),
         color = MaterialTheme.colorScheme.primary
@@ -282,7 +292,10 @@ fun ColumnScope.RecognizeLoadingCircle(text: String = "Initializing...") {
 }
 
 @Composable
-fun ColumnScope.PartialDecodingResult(text: String = "I am speaking [...]") {
+fun ColumnScope.PartialDecodingResult(text: String) {
+    // Follow the newest words.
+    val scroll = rememberScrollState()
+    LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
     val provisionalLabel = stringResource(R.string.recognizer_provisional_transcript)
     Text(provisionalLabel, style = Typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp))
     Surface(
@@ -297,7 +310,7 @@ fun ColumnScope.PartialDecodingResult(text: String = "I am speaking [...]") {
             modifier = Modifier
                 .align(Alignment.Start)
                 .heightIn(max = 144.dp)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .semantics { stateDescription = provisionalLabel }
                 .padding(8.dp)
                 .defaultMinSize(0.dp, 64.dp),
@@ -429,6 +442,25 @@ fun ColumnScope.RecognizeFailure(message: String, onModelOptions: (() -> Unit)?)
     }
 }
 
+/** [text] is null when it must not be shown (private field); it can still be copied. */
+@Composable
+fun ColumnScope.RecognizeNotInserted(text: String?, onCopy: () -> Unit) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Text(
+            stringResource(R.string.text_not_inserted),
+            modifier = Modifier.padding(12.dp, 8.dp).align(Alignment.CenterHorizontally),
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Button(onClick = onCopy, modifier = Modifier.align(Alignment.CenterHorizontally).padding(8.dp)) {
+            Text(stringResource(R.string.audio_history_copy))
+        }
+        text?.let {
+            Text(it, modifier = Modifier.padding(12.dp, 8.dp), color = MaterialTheme.colorScheme.onSurface)
+        }
+    }
+}
+
 @Composable
 fun ColumnScope.RecognizeModelDownloadRequired(body: String, onDownload: () -> Unit) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
@@ -454,6 +486,33 @@ fun ColumnScope.RecognizeModelDownloadRequired(body: String, onDownload: () -> U
     }
 }
 
+/** Loaded once per process, so later dictations play their sounds without delay. Main thread only. */
+private object RecognizerSounds {
+    private val pool = SoundPool.Builder().setMaxStreams(2).setAudioAttributes(
+        AudioAttributes.Builder()
+            .setUsage(USAGE_ASSISTANCE_SONIFICATION)
+            .setContentType(CONTENT_TYPE_SONIFICATION)
+            .build()
+    ).build()
+    var start = 0
+        private set
+    var cancel = 0
+        private set
+    /** The latest sound asked for before it was loaded. */
+    private var pending = 0
+
+    fun load(context: Context) {
+        if (start != 0) return
+        pool.setOnLoadCompleteListener { _, id, status -> if (id == pending && status == 0) play(id) }
+        start = pool.load(context.applicationContext, R.raw.start, 0)
+        cancel = pool.load(context.applicationContext, R.raw.cancel, 0)
+    }
+
+    fun play(id: Int) {
+        pending = if (pool.play(id, 1.0f, 1.0f, 0, 0, 1.0f) == 0) id else 0
+    }
+}
+
 abstract class RecognizerView {
     protected open val liveBenchmarkSession: org.futo.voiceinput.benchmark.LiveBenchmarkSession? get() = null
     protected open val compact: Boolean = false
@@ -465,19 +524,12 @@ abstract class RecognizerView {
     suspend fun loadSettings() {
         shouldPlaySounds = context.getSetting(ENABLE_SOUND)
         shouldBeVerbose = context.getSetting(VERBOSE_PROGRESS)
-        shouldRequestLanguage = context.getSetting(MANUALLY_SELECT_LANGUAGE)
+        // Only Whisper can be told the language.
+        shouldRequestLanguage = context.getSetting(MANUALLY_SELECT_LANGUAGE) &&
+            context.getSetting(SPEECH_BACKEND).toSpeechBackendType() == SpeechBackendType.WhisperGGML
         languages = context.getSetting(LANGUAGE_TOGGLES)
     }
 
-    private val soundPool = SoundPool.Builder().setMaxStreams(2).setAudioAttributes(
-        AudioAttributes.Builder()
-            .setUsage(USAGE_ASSISTANCE_SONIFICATION)
-            .setContentType(CONTENT_TYPE_SONIFICATION)
-            .build()
-    ).build()
-
-    private var startSoundId: Int = -1
-    private var cancelSoundId: Int = -1
     private var firstWaveformFrame = true
 
     protected abstract val context: Context
@@ -486,26 +538,25 @@ abstract class RecognizerView {
     abstract fun setContent(content: @Composable () -> Unit)
 
     abstract fun onCancel()
-    abstract fun sendResult(result: String, detectedLanguage: String?): Boolean
+    abstract fun sendResult(result: String): Boolean
     abstract fun sendPartialResult(result: String): Boolean
     abstract fun requestPermission()
-    abstract fun requestParakeetModelDownload()
     abstract fun requestRecognitionModelDownload(model: RecognitionModel)
     abstract fun requestWhisperModelDownload(models: List<ModelData>)
-
-    abstract fun decodingStarted()
 
     @Composable
     abstract fun Window(onClose: () -> Unit, allowClick: Boolean, onPauseVAD: (Boolean) -> Unit, onFinish: () -> Unit, content: @Composable ColumnScope.() -> Unit)
 
     private var detectedLanguage: String? = null
     private var presentation by mutableStateOf(RecognitionUiState())
+    /** The result the target did not take, until the user closes the screen that offers to copy it. */
+    private var undelivered by mutableStateOf<String?>(null)
     /** Current SK | EN choice; null hides the button (setting off, Slovak model missing, or comparison). */
     private var dictationLanguage by mutableStateOf<DictationLanguage?>(null)
     /** True while recording with a live-text model on either side; the button is then disabled. */
     private var dictationLanguageLocked by mutableStateOf(false)
 
-    /** The target field is private (password or no personalized learning); see AudioRecognizer.privateTarget. */
+    /** The target field is private (password or no personalized learning); see RecordingSession.privateTarget. */
     protected open val privateTarget: Boolean get() = false
     /** Language for voice-command phrases: the SK | EN or forced language, else the reported one. */
     protected val commandLanguage: String? get() = recognizer.dictationLanguageTag ?: detectedLanguage
@@ -536,10 +587,9 @@ abstract class RecognizerView {
     /**
      * The user moved the cursor or edited the target field during dictation: the live text shown
      * so far becomes permanent, so dictation can go on at the new cursor. False when this
-     * dictation cannot (the editing buttons are off for it).
+     * dictation cannot (no live text from pauses and no editing buttons).
      */
-    fun freezeLiveTextForUserEdit(): Boolean =
-        dictationEditing && recognizer.isDictationEditingActive && recognizer.freezeLiveText()
+    fun freezeLiveTextForUserEdit(): Boolean = recognizer.freezeLiveText()
 
     /** Language signals from the keyboard or the calling app; locale tags only. */
     protected open fun probeKeyboardLanguage(): DiagnosticLanguageProbe? = null
@@ -557,9 +607,9 @@ abstract class RecognizerView {
         val probe = probeKeyboardLanguage()
         KeyboardLanguageProbe.report(probe)
         val visible = liveBenchmarkSession == null &&
-            LanguageRouting.isActive(context.getSetting(ROUTE_BY_LANGUAGE), recognizer.slovakModelInstalled())
-        val language = if (visible) LanguageRouting.initialLanguage(probe?.resolvedLanguage(),
-            DictationLanguage.fromSetting(context.getSetting(DICTATION_LANGUAGE))) else null
+            context.getSetting(ROUTE_BY_LANGUAGE) && recognizer.slovakModelInstalled()
+        val language = if (visible) probe?.resolvedLanguage()
+            ?: DictationLanguage.fromSetting(context.getSetting(DICTATION_LANGUAGE)) else null
         dictationLanguage = language
         recognizer.setDictationLanguage(language)
     }
@@ -577,14 +627,22 @@ abstract class RecognizerView {
 
     private fun showRecognition() {
         setContent {
-            val state = presentation
+            // The waveform changes many times a second; only the content below redraws for it.
+            val recording by remember { derivedStateOf { presentation.isRecording } }
+            val awake by remember { derivedStateOf { presentation.phase != RecognitionUiPhase.Inactive } }
+            val view = LocalView.current
+            DisposableEffect(view, awake) {
+                view.keepScreenOn = awake
+                onDispose { view.keepScreenOn = false }
+            }
             RoutingWindow(
                 onClose = { recognizer.cancelRecognizer() },
                 onFinish = { finishRecognizerIfRecording() },
-                onPauseVAD = { if (state.isRecording) recognizer.pauseVAD(it) },
+                onPauseVAD = { if (presentation.isRecording) recognizer.pauseVAD(it) },
                 // With the letter keys open, a near miss above them must not stop dictation; Stop still does.
-                allowClick = state.isRecording && !lettersOpen
+                allowClick = recording && !lettersOpen
             ) {
+                val state = presentation
                 RecognitionContent(state, compact = compact, onFinish = { finishRecognizerIfRecording() },
                     dictationLanguage = dictationLanguage, onDictationLanguage = ::selectDictationLanguage,
                     dictationLanguageLocked = dictationLanguageLocked,
@@ -599,7 +657,38 @@ abstract class RecognizerView {
         }
     }
 
-    private val recognizer = object : AudioRecognizer() {
+    private fun showNotInserted(result: String) {
+        undelivered = result
+        val hidden = recognizer.privateTarget
+        setContent {
+            RoutingWindow(
+                onClose = { recognizer.cancelRecognizer() },
+                onFinish = { },
+                onPauseVAD = { },
+                allowClick = false
+            ) {
+                undelivered?.let { text ->
+                    RecognizeNotInserted(if (hidden) null else text) { copyToClipboard(text, sensitive = hidden) }
+                }
+            }
+        }
+    }
+
+    private fun copyToClipboard(text: String, sensitive: Boolean) {
+        val clip = ClipData.newPlainText(null, text)
+        // ClipDescription.EXTRA_IS_SENSITIVE, which has a constant only from API 33.
+        if (sensitive) clip.description.extras = PersistableBundle().apply {
+            putBoolean("android.content.extra.IS_SENSITIVE", true)
+        }
+        val copied = runCatching {
+            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
+        }.isSuccess
+        // Android 13 and newer confirm a copy themselves.
+        if (!copied) Toast.makeText(context, R.string.copy_failed, Toast.LENGTH_SHORT).show()
+        else if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, R.string.audio_history_copied, Toast.LENGTH_SHORT).show()
+    }
+
+    private val recognizer = object : RecordingSession() {
         override val context: Context
             get() = this@RecognizerView.context
         override val lifecycleScope: LifecycleCoroutineScope
@@ -617,24 +706,13 @@ abstract class RecognizerView {
             Toast.makeText(context, R.string.microphone_interrupted, Toast.LENGTH_LONG).show()
         }
 
-        // Tries to play a sound. If it's not yet ready, plays it when it's ready
         private fun playSound(id: Int) {
-            lifecycleScope.launch {
-                if(context.getSetting(ENABLE_SOUND)) {
-                    if (soundPool.play(id, 1.0f, 1.0f, 0, 0, 1.0f) == 0) {
-                        soundPool.setOnLoadCompleteListener { soundPool, sampleId, status ->
-                            if ((sampleId == id) && (status == 0)) {
-                                soundPool.play(id, 1.0f, 1.0f, 0, 0, 1.0f)
-                            }
-                        }
-                    }
-                }
-            }
+            if (shouldPlaySounds) RecognizerSounds.play(id)
         }
 
         override fun cancelled() {
             presentation = presentation.end()
-            playSound(cancelSoundId)
+            playSound(RecognizerSounds.cancel)
             onCancel()
         }
 
@@ -659,18 +737,20 @@ abstract class RecognizerView {
             }
             }
             val benchmarkSession = liveBenchmarkSession
+            var rejection: Exception? = null
             val accepted = try {
-                sendResult(result, detectedLanguage)
+                sendResult(result)
             } catch (error: Exception) {
-                report?.event(org.futo.voiceinput.diagnostics.DiagnosticEvent.DELIVERY_REJECTED, error = error)
-                throw error
+                rejection = error
+                false
             }
             runCatching { benchmarkSession?.delivered(result, accepted) }
             // sendResult may synchronously reset the recognizer while returning to the previous IME.
             report?.end(if (accepted) org.futo.voiceinput.diagnostics.DiagnosticEvent.DELIVERY_ACCEPTED
-                else org.futo.voiceinput.diagnostics.DiagnosticEvent.DELIVERY_REJECTED)
+                else org.futo.voiceinput.diagnostics.DiagnosticEvent.DELIVERY_REJECTED, rejection)
             if (!accepted) {
                 failed(IllegalStateException("The active input connection is unavailable"))
+                if (result.isNotBlank()) showNotInserted(result)
             }
             return accepted
         }
@@ -680,6 +760,11 @@ abstract class RecognizerView {
             presentation = presentation.end()
             diagnostics?.end(org.futo.voiceinput.diagnostics.DiagnosticEvent.SESSION_FAILED, error)
             Log.e("RecognizerView", "Recognition did not produce a result (${DiagnosticFailure.from(error).kind})")
+            // Nobody can see or close an error on a popup that was left: answer the calling app.
+            if (!hostVisible) {
+                this@RecognizerView.onCancel()
+                return
+            }
             val message = if (error is NoSpeechRecognizedException) {
                 context.getString(R.string.no_speech_recognized)
             } else {
@@ -713,12 +798,7 @@ abstract class RecognizerView {
             detectedLanguage = result
         }
 
-        override fun partialResult(result: String) {
-            sendPartialResult(result)
-            presentation = presentation.partial(result)
-        }
-
-        override fun livePartialResult(result: String): Boolean {
+        override fun partialResult(result: String): Boolean {
             val accepted = sendPartialResult(result)
             presentation = presentation.partial(result)
             return accepted
@@ -729,34 +809,17 @@ abstract class RecognizerView {
         }
 
         override fun decodingStatus(status: RunState) {
-            val text = if (shouldBeVerbose) {
-                when (status) {
-                    RunState.ExtractingFeatures -> context.getString(R.string.extracting_features)
-                    RunState.ProcessingEncoder -> context.getString(R.string.running_encoder)
-                    RunState.StartedDecoding -> context.getString(R.string.decoding_started)
-                    RunState.Streaming -> context.getString(R.string.listening)
-                    RunState.CatchingUp -> context.getString(R.string.catching_up)
-                    RunState.SwitchingModel -> context.getString(R.string.switching_to_english_model)
-                    RunState.OOMError -> context.getString(R.string.out_of_memory_error)
-                }
-            } else {
-                when (status) {
-                    RunState.ExtractingFeatures -> context.getString(R.string.processing)
-                    RunState.ProcessingEncoder -> context.getString(R.string.processing)
-                    RunState.StartedDecoding -> context.getString(R.string.processing)
-                    RunState.Streaming -> context.getString(R.string.listening)
-                    RunState.CatchingUp -> context.getString(R.string.catching_up)
-                    RunState.SwitchingModel -> context.getString(R.string.switching_to_english_model)
-                    RunState.OOMError -> context.getString(R.string.out_of_memory_error)
-                }
-            }
-
-            if(status == RunState.StartedDecoding) {
-                this@RecognizerView.decodingStarted()
+            val text = when (status) {
+                RunState.Streaming -> null
+                RunState.CatchingUp -> R.string.catching_up
+                RunState.SwitchingModel -> R.string.switching_to_english_model
+                RunState.ExtractingFeatures -> if (shouldBeVerbose) R.string.extracting_features else R.string.processing
+                RunState.ProcessingEncoder -> if (shouldBeVerbose) R.string.running_encoder else R.string.processing
+                RunState.StartedDecoding -> if (shouldBeVerbose) R.string.decoding_started else R.string.processing
             }
 
             presentation = presentation.status(
-                if (status == RunState.Streaming) null else text,
+                text?.let { context.getString(it) },
                 streaming = status == RunState.Streaming || status == RunState.CatchingUp
             )
         }
@@ -766,50 +829,21 @@ abstract class RecognizerView {
             showRecognition()
         }
 
-        override fun needParakeetModelDownload() {
-            setContent {
-                this@RecognizerView.RoutingWindow(
-                    onClose = { cancelRecognizer() },
-                    onFinish = { requestParakeetModelDownload() },
-                    onPauseVAD = { },
-                    allowClick = false
-                ) {
-                    RecognizeModelDownloadRequired(
-                        body = context.getString(R.string.parakeet_download_required_body),
-                        onDownload = { requestParakeetModelDownload() }
-                    )
-                }
-            }
-        }
+        override fun needRecognitionModelDownload(model: RecognitionModel) =
+            showDownloadRequired(R.string.download_required_body) { requestRecognitionModelDownload(model) }
 
-        override fun needRecognitionModelDownload(model: RecognitionModel) {
-            setContent {
-                this@RecognizerView.RoutingWindow(
-                    onClose = { cancelRecognizer() },
-                    onFinish = { requestRecognitionModelDownload(model) },
-                    onPauseVAD = { },
-                    allowClick = false
-                ) {
-                    RecognizeModelDownloadRequired(
-                        body = context.getString(R.string.download_required_body),
-                        onDownload = { requestRecognitionModelDownload(model) }
-                    )
-                }
-            }
-        }
+        override fun needWhisperModelDownload(models: List<ModelData>) =
+            showDownloadRequired(R.string.whisper_download_required_body) { requestWhisperModelDownload(models) }
 
-        override fun needWhisperModelDownload(models: List<ModelData>) {
+        private fun showDownloadRequired(body: Int, onDownload: () -> Unit) {
             setContent {
                 this@RecognizerView.RoutingWindow(
                     onClose = { cancelRecognizer() },
-                    onFinish = { requestWhisperModelDownload(models) },
+                    onFinish = onDownload,
                     onPauseVAD = { },
                     allowClick = false
                 ) {
-                    RecognizeModelDownloadRequired(
-                        body = context.getString(R.string.whisper_download_required_body),
-                        onDownload = { requestWhisperModelDownload(models) }
-                    )
+                    RecognizeModelDownloadRequired(body = context.getString(body), onDownload = onDownload)
                 }
             }
         }
@@ -836,7 +870,7 @@ abstract class RecognizerView {
             dictationLanguageLocked = !dictationLanguageSwitchableWhileRecording()
             presentation = presentation.copy(modelName = selectedModelName).recording()
 
-            playSound(startSoundId)
+            if (hostVisible) playSound(RecognizerSounds.start) else finishRecognizerIfRecording()
         }
 
         override fun updateWaveform(bars: List<Pair<Float, Float>>, state: MagnitudeState) {
@@ -857,10 +891,6 @@ abstract class RecognizerView {
         }
     }
 
-    fun isRecording(): Boolean {
-        return recognizer.isCurrentlyRecording()
-    }
-
     fun finishRecognizerIfRecording() {
         recognizer.finishRecognizerIfRecording()
     }
@@ -875,6 +905,9 @@ abstract class RecognizerView {
         get() = presentation.phase == RecognitionUiPhase.Processing ||
             presentation.phase == RecognitionUiPhase.Cleaning
 
+    /** False while the user cannot see this host; a recording that starts then ends at once. */
+    protected open val hostVisible: Boolean get() = true
+
     /** Settings, language and model start for one field; cancelled by [reset]. */
     private var initJob: Job? = null
 
@@ -886,13 +919,13 @@ abstract class RecognizerView {
         dictationEditing = false
         lettersOpen = false
         detectedLanguage = null
+        undelivered = null
         recognizer.reset()
     }
 
     fun init() {
         presentation = presentation.end()
-        startSoundId = soundPool.load(this.context, R.raw.start, 0)
-        cancelSoundId = soundPool.load(this.context, R.raw.cancel, 0)
+        RecognizerSounds.load(context)
 
         recognizer.dictationEditingHost = supportsDictationEditing
         recognizer.privateTarget = privateTarget
@@ -913,14 +946,7 @@ abstract class RecognizerView {
                     ) {
                         SelectLanguage(languages = languages, onSelected = {
                             recognizer.forceLanguage(it)
-
-                            if(!recognizer.isCurrentlyRecording()) {
-                                recognizer.create()
-                            } else {
-                                // NOTE: If forceLanguage was set to "en" and English-only model was loaded
-                                // then we'll be stuck with English
-                                recognizer.forceLanguage(null)
-                            }
+                            recognizer.create()
                         })
                     }
                 }

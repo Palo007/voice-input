@@ -173,7 +173,7 @@ Expiry is checked during app use and by a periodic Android job. Android may dela
 
 ## Popup and recording UI
 
-The recognition UI shows the selected model and a scrolling waveform driven directly by microphone amplitude. Under **Advanced**, enable **Unobtrusive recognizer popup (beta)** to move the speech-recognition activity near the bottom and remove background dimming. It does not change the voice keyboard layout or recognition engine.
+The recognition UI shows the selected model and a scrolling waveform driven directly by microphone amplitude. Under **Advanced**, enable **Unobtrusive recognizer popup (beta)** to move the speech-recognition activity near the bottom and remove background dimming. It does not change the voice keyboard layout or recognition engine. Leaving the popup (Home, screen lock, another app) finishes the dictation and returns the text; Back cancels it.
 
 The voice keyboard uses a compact bar waveform beside finish and cancel controls.
 It hides provisional text while recording. The separate recognition activity
