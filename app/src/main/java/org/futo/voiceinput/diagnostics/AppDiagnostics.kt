@@ -22,6 +22,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.futo.voiceinput.BuildConfig
 import org.futo.voiceinput.recognition.RecognitionModelCatalog
+import org.futo.voiceinput.recognition.savedRecognitionModelSelection
 import org.futo.voiceinput.s1.S1MiniDiagnostics
 import org.futo.voiceinput.settings.*
 import java.io.File
@@ -30,6 +31,15 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+
+/** An unknown process name (possible before Android 9) counts as the main process. */
+internal fun Context.isMainProcess(): Boolean {
+    val process = if (Build.VERSION.SDK_INT >= 28) Application.getProcessName() else runCatching {
+        (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
+            .runningAppProcesses?.firstOrNull { it.pid == Process.myPid() }?.processName
+    }.getOrNull()
+    return process == null || process == packageName
+}
 
 /** All ordinary writes are bounded, asynchronous, and independent of recognition success. */
 object AppDiagnostics {
@@ -43,11 +53,7 @@ object AppDiagnostics {
     fun initialize(context: Context) {
         runCatching {
             // The cleanup service is a separate process. Its failures are observed by the main-process client.
-            val process = if (Build.VERSION.SDK_INT >= 28) Application.getProcessName() else {
-                (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
-                    .runningAppProcesses?.firstOrNull { it.pid == Process.myPid() }?.processName
-            }
-            if (process != context.packageName) return
+            if (!context.isMainProcess()) return
             application = context.applicationContext
             queue.execute {
                 runCatching {
@@ -232,13 +238,9 @@ object AppDiagnostics {
 
     private suspend fun settings(context: Context): JsonObject {
         // Deliberately enumerate safe settings. Never serialize DataStore wholesale.
-        val backend = context.getSetting(SPEECH_BACKEND).toSpeechBackendType()
-        val variant = when (backend) {
-            SpeechBackendType.Nemotron -> context.getSetting(NEMOTRON_PROFILE)
-            SpeechBackendType.Asr4all -> context.getSetting(ASR4ALL_VARIANT)
-            else -> null
-        }
-        val model = RecognitionModelCatalog.modelFor(backend.id, variant)
+        val selection = context.savedRecognitionModelSelection()
+        val backend = selection.runtimeId.toSpeechBackendType()
+        val model = RecognitionModelCatalog.modelFor(backend.id, selection.variantId)
         return buildJsonObject {
             put("speechBackend", backend.id)
             put("recognitionModel", model?.id ?: backend.id)

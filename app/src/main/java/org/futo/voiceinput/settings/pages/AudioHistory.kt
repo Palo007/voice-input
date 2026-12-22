@@ -10,13 +10,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavHostController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -25,10 +25,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.futo.voiceinput.R
+import org.futo.voiceinput.diagnostics.AppDiagnostics
+import org.futo.voiceinput.diagnostics.DiagnosticEvent
+import org.futo.voiceinput.diagnostics.DiagnosticMetric
 import org.futo.voiceinput.history.AudioHistoryStore
 import org.futo.voiceinput.history.audioHistory
+import org.futo.voiceinput.history.historyRoutingActive
 import org.futo.voiceinput.history.playAudioHistory
 import org.futo.voiceinput.history.retranscribeAudio
+import org.futo.voiceinput.recognition.DictationLanguage
 import org.futo.voiceinput.settings.*
 import java.text.DateFormat
 import java.util.Date
@@ -40,7 +45,6 @@ fun AudioHistoryScreen(navController: NavHostController) {
     val context = LocalContext.current
     val store = remember(context) { context.audioHistory() }
     val scope = rememberCoroutineScope()
-    val lifecycleScope = LocalLifecycleOwner.current.lifecycleScope
     val clipboard = LocalClipboardManager.current
     val retention = useDataStore(AUDIO_HISTORY_RETENTION_HOURS)
     var hours by remember { mutableStateOf(retention.value.toString()) }
@@ -50,6 +54,7 @@ fun AudioHistoryScreen(navController: NavHostController) {
     var transcript by remember { mutableStateOf<String?>(null) }
     var reading by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf<String?>(null) }
+    var routing by remember { mutableStateOf(false) }
     var deleteId by remember { mutableStateOf<String?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     var clearing by remember { mutableStateOf(false) }
@@ -64,6 +69,7 @@ fun AudioHistoryScreen(navController: NavHostController) {
         playJob = null
         playing = null
     }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { stopPlaying() }
     val requestedHours = hours.toIntOrNull()?.takeIf { it in 1..720 }
 
     LaunchedEffect(retention.value) { hours = retention.value.toString() }
@@ -73,9 +79,14 @@ fun AudioHistoryScreen(navController: NavHostController) {
         while (true) {
             try {
                 val (updatedEntries, updatedTranscript) = withContext(Dispatchers.IO) {
-                    store.purge(context.getSetting(AUDIO_HISTORY_RETENTION_HOURS))
+                    val retentionHours = context.getSetting(AUDIO_HISTORY_RETENTION_HOURS)
+                    runCatching { store.purge(retentionHours) }.onFailure {
+                        AppDiagnostics.event(DiagnosticEvent.HISTORY_OPERATION_FAILED,
+                            metrics = mapOf(DiagnosticMetric.OPERATION to 14L), error = it)
+                    }
                     store.entries() to selected?.let(store::transcript)
                 }
+                routing = context.historyRoutingActive()
                 entries = updatedEntries
                 transcript = updatedTranscript
                 if (entries.none { it.id == selected }) selected = null
@@ -164,18 +175,24 @@ fun AudioHistoryScreen(navController: NavHostController) {
                         }) { Text(stringResource(if (selected == entry.id) R.string.audio_history_hide else R.string.audio_history_open)) }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = !entry.busy && running == null && !reading && !clearing, onClick = {
-                            selected = entry.id
-                            running = entry.id
-                            error = null
-                            scope.launch {
-                                try { transcript = context.retranscribeAudio(entry.id, lifecycleScope)
-                                } catch (failure: CancellationException) { throw failure
-                                } catch (failure: OutOfMemoryError) { error = context.getString(R.string.audio_history_memory_failed)
-                                } catch (failure: Exception) { error = context.getString(R.string.audio_history_transcribe_failed)
-                                } finally { running = null; revision++ }
-                            }
-                        }) { Text(stringResource(R.string.audio_history_retranscribe)) }
+                        val retranscribeChoices = if (routing) listOf(
+                            DictationLanguage.Slovak to R.string.audio_history_retranscribe_sk,
+                            DictationLanguage.English to R.string.audio_history_retranscribe_en)
+                            else listOf(null to R.string.audio_history_retranscribe)
+                        retranscribeChoices.forEach { (language, label) ->
+                            Button(enabled = !entry.busy && running == null && !reading && !clearing, onClick = {
+                                selected = entry.id
+                                running = entry.id
+                                error = null
+                                scope.launch {
+                                    try { transcript = context.retranscribeAudio(entry.id, language)
+                                    } catch (failure: CancellationException) { throw failure
+                                    } catch (failure: OutOfMemoryError) { error = context.getString(R.string.audio_history_memory_failed)
+                                    } catch (failure: Exception) { error = context.getString(R.string.audio_history_transcribe_failed)
+                                    } finally { running = null; revision++ }
+                                }
+                            }) { Text(stringResource(label)) }
+                        }
                         OutlinedButton(enabled = !entry.busy && !clearing, onClick = {
                             if (playing == entry.id) {
                                 stopPlaying()
@@ -185,7 +202,7 @@ fun AudioHistoryScreen(navController: NavHostController) {
                             playing = entry.id
                             playJob = scope.launch {
                                 try {
-                                    playAudioHistory(withContext(Dispatchers.IO) { store.openAudio(entry.id) })
+                                    playAudioHistory(context, withContext(Dispatchers.IO) { store.openAudio(entry.id) })
                                 } catch (failure: CancellationException) { throw failure
                                 } catch (failure: Exception) {
                                     Toast.makeText(context, R.string.audio_history_play_failed, Toast.LENGTH_SHORT).show()

@@ -5,6 +5,7 @@ import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import org.futo.voiceinput.diagnostics.isMainProcess
 import org.futo.voiceinput.history.AudioHistoryCleanupService
 import org.futo.voiceinput.history.purgeAudioHistory
 import org.futo.voiceinput.recognition.RecognitionModelStore
@@ -18,6 +19,8 @@ import org.futo.voiceinput.s1.S1MiniDiagnostics
 class CrashLoggingApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        // The S1 cleanup process cannot see which recordings the main process is using.
+        if (!isMainProcess()) return
         org.futo.voiceinput.diagnostics.AppDiagnostics.initialize(this)
         runCatching { AudioHistoryCleanupService.schedule(this) }
         CoroutineScope(Dispatchers.IO).launch {
