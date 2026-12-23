@@ -340,7 +340,7 @@
     <string name="dictation_language_sk_description">Slovak. Uses the Slovak model.</string>
     <string name="dictation_language_en_description">English. Uses your selected model.</string>
     <string name="route_by_language_title">Pick the model by language</string>
-    <string name="route_by_language_description">Shows an SK | EN button on the dictation screen. SK uses Parakeet TDT V3 Slovak; EN uses your selected model. Only one model is kept in memory, so the first dictation after switching between SK and EN takes a few seconds longer while the other model loads. Your selected model does not change.</string>
+    <string name="route_by_language_description">Shows an SK | EN button on the dictation screen. SK uses Parakeet TDT V3 Slovak; EN uses your selected model. The voice keyboard sets the button from the last words before the cursor when they are clearly Slovak or English. Only one model is kept in memory, so the first dictation after switching between SK and EN takes a few seconds longer while the other model loads. Your selected model does not change.</string>
     <string name="live_text_at_pauses_title">Live text at pauses</string>
     <string name="live_text_at_pauses_description">For Parakeet TDT V3, Orukeet, Parakeet Ultra and the Slovak model. While you speak, each part that ends with a short pause is transcribed and shown, so after Stop only the last part is left. Uses more battery while recording. Each part is transcribed on its own, so words across a pause may come out slightly differently than with this off.</string>
     <string name="retranscribe_whole_recording_title">Retranscribe the whole recording at the end</string>

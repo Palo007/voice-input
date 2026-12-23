@@ -68,7 +68,20 @@ Slovak and your selected model (for example Parakeet Ultra) for English.
    - **EN** uses your selected model. English cleanup runs if you turned it on.
 4. Tap SK or EN before you speak or while you speak. The model name under the
    waveform changes to the model that will be used. Your choice is remembered
-   for the next dictation.
+   for when the app cannot tell the language itself.
+
+**The button sets itself from your text.** When the voice keyboard opens, it
+looks at the last words before the cursor. If they are clearly Slovak or
+English, SK or EN is chosen. The nearest four words count first, so it follows
+you when you change language. Slovak typed without accents works too, but short
+text is then less certain. If the text is empty or unclear, your last tap is
+used. A tap on SK or EN always wins for the current dictation. The words are
+only looked at on the phone, and are not saved or logged. Private fields, such
+as passwords, are not checked. The popup used by other apps cannot see the text,
+so it uses your last tap.
+
+It only knows Slovak and English. Text in a similar language, such as Czech, may
+be taken for Slovak.
 
 Only one model is kept in memory. The first dictation after switching between
 SK and EN takes a few seconds longer because the other model has to load.
@@ -87,8 +100,8 @@ EN cannot be chosen.
 
 The app also tries to read the keyboard's language when dictation starts and
 sets the button from it when it finds Slovak or English. FUTO Keyboard does not
-share its current language with other apps, so with FUTO Keyboard the button
-normally keeps your last choice. To check what your keyboard shares, open
+share its current language with other apps, so with FUTO Keyboard the text before
+the cursor or your last choice decides. To check what your keyboard shares, open
 **Settings > Support > Diagnostics** after a dictation and read
 **Last keyboard language check**.
 

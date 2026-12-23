@@ -28,7 +28,7 @@ data class DiagnosticLanguageProbe(
     val hintLocales: List<String> = emptyList(),
     val extraLanguage: String? = null,
     val extraLanguagePreference: String? = null,
-    /** "sk" or "en" when a signal named one of them; null means the remembered choice is used. */
+    /** "sk" or "en" when a signal named one of them; null means the text before the cursor or the remembered choice decides. */
     val resolved: String? = null
 ) {
     fun sanitized(): DiagnosticLanguageProbe = copy(
@@ -53,7 +53,7 @@ data class DiagnosticLanguageProbe(
         if (source == "ime") add("hintLocales=${hintLocales.ifEmpty { listOf("none") }.joinToString(",")}")
         if (source == "activity") add("EXTRA_LANGUAGE=${extraLanguage ?: "none"}")
         if (source == "activity") add("EXTRA_LANGUAGE_PREFERENCE=${extraLanguagePreference ?: "none"}")
-        add("resolved=${resolved ?: "none (remembered choice)"}")
+        add("resolved=${resolved ?: "none (text before the cursor or remembered choice)"}")
     }.joinToString(" ")
 
     fun resolvedLanguage(): DictationLanguage? = LanguageRouting.parseLanguage(resolved)

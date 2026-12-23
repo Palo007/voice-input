@@ -82,6 +82,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.futo.voiceinput.ml.RunState
 import org.futo.voiceinput.recognition.RecognitionModel
+import org.futo.voiceinput.recognition.TextLanguageGuess
 import org.futo.voiceinput.settings.ENABLE_SOUND
 import org.futo.voiceinput.settings.DICTATION_LANGUAGE
 import org.futo.voiceinput.settings.ROUTE_BY_LANGUAGE
@@ -594,6 +595,9 @@ abstract class RecognizerView {
     /** Language signals from the keyboard or the calling app; locale tags only. */
     protected open fun probeKeyboardLanguage(): DiagnosticLanguageProbe? = null
 
+    /** Up to [maxChars] before the cursor, where the host can read them. Never log or store them. */
+    protected open fun textBeforeCursor(maxChars: Int): CharSequence? = null
+
     private fun selectDictationLanguage(language: DictationLanguage) {
         if (dictationLanguage == null || language == dictationLanguage) return
         if (!recognizer.setDictationLanguage(language)) return
@@ -602,17 +606,28 @@ abstract class RecognizerView {
         lifecycleScope.launch { context.setSetting(DICTATION_LANGUAGE, language.tag) }
     }
 
-    /** Probes the keyboard language and decides the button's state before the recognizer starts. */
+    /**
+     * Decides the button's state before the recognizer starts: the keyboard's language, then the
+     * words before the cursor, then the last manual choice.
+     */
     private suspend fun prepareDictationLanguage() {
         val probe = probeKeyboardLanguage()
         KeyboardLanguageProbe.report(probe)
         val visible = liveBenchmarkSession == null &&
             context.getSetting(ROUTE_BY_LANGUAGE) && recognizer.slovakModelInstalled()
         val language = if (visible) probe?.resolvedLanguage()
+            ?: guessLanguageFromText()
             ?: DictationLanguage.fromSetting(context.getSetting(DICTATION_LANGUAGE)) else null
         dictationLanguage = language
         recognizer.setDictationLanguage(language)
     }
+
+    /** A guess never leads to a download prompt: a language without its model is not chosen. */
+    private suspend fun guessLanguageFromText(): DictationLanguage? {
+        if (privateTarget) return null
+        return TextLanguageGuess.guess(textBeforeCursor(TextLanguageGuess.MAX_CHARS))?.takeIf { recognizer.canDictate(it) }
+    }
+
     private val microphoneState = mutableStateOf(MicrophoneRouteState())
 
     @Composable

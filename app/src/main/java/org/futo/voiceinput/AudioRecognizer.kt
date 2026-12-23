@@ -796,6 +796,11 @@ abstract class RecordingSession {
         modelLifecycle.readiness(RecognitionModelSelection(runtimeId = LanguageRouting.SLOVAK_RUNTIME))?.isReady == true
     }.getOrDefault(false)
 
+    /** Whether [language] can be dictated without a download, before [create] has read the settings. */
+    suspend fun canDictate(language: DictationLanguage): Boolean =
+        if (language == DictationLanguage.Slovak) slovakModelInstalled()
+        else isInstalled(context.savedRecognitionModelSelection())
+
     protected open fun routedModelChanged(modelName: String?) {}
 
     /** Live-text models replay audio from the start of a recording, so they cannot be swapped in mid-recording. */
