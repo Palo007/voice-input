@@ -292,6 +292,26 @@
     <string name="dictionary_invalid_utf8">This file is not valid UTF-8 text. Save it as a UTF-8 .txt file and try again.</string>
     <string name="dictionary_too_large">The dictionary import is too large. Use at most 1 MiB of text.</string>
     <string name="dictionary_import_failed">Could not read this file. Choose an accessible plain-text .txt file and try again.</string>
+    <string name="shared_dictionary_title">Share words with FUTO Keyboard</string>
+    <string name="shared_dictionary_subtitle">Uses Android\'s personal dictionary, the list FUTO Keyboard also uses. Dictation takes the capitals from these words. Other enabled keyboards can read them too.</string>
+    <string name="shared_dictionary_enable_keyboard">Android only lets enabled keyboards use this list. Turn on Voice Input in the keyboard settings, then come back.</string>
+    <string name="shared_dictionary_open_keyboards">Open keyboard settings</string>
+    <string name="shared_dictionary_field">Find or add a shared word</string>
+    <string name="shared_dictionary_add">Add shared word</string>
+    <string name="shared_dictionary_copy_own">Copy my entries to the shared list</string>
+    <plurals name="shared_dictionary_copied">
+        <item quantity="one">%d word copied. Corrections with =&gt; stay only here.</item>
+        <item quantity="other">%d words copied. Corrections with =&gt; stay only here.</item>
+    </plurals>
+    <plurals name="shared_dictionary_count">
+        <item quantity="one">%d shared word</item>
+        <item quantity="other">%d shared words</item>
+    </plurals>
+    <string name="shared_dictionary_more">Showing the first %d. Type above to find others.</string>
+    <string name="shared_dictionary_delete">Delete “%s”</string>
+    <string name="shared_dictionary_delete_message">This also removes it from FUTO Keyboard and other keyboards that use this list.</string>
+    <string name="shared_dictionary_delete_confirm">Delete</string>
+    <string name="shared_dictionary_failed">Could not use the shared dictionary. Reopen this page to try again.</string>
     <string name="manual_language_selection_toggle_subtitle">Avoids model switching delay if you have multiple languages enabled</string>
     <string name="unpaid_futo_voice_input">Unpaid FUTO Voice Input Moonshine</string>
     <string name="pay_for_futo_voice_input">Pay for FUTO Voice Input Moonshine</string>

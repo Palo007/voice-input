@@ -536,5 +536,6 @@ fun PersonalDictionaryScreen(navController: NavHostController = rememberNavContr
     ScrollableList {
         ScreenTitle(stringResource(R.string.personal_dictionary), showBack = true, navController = navController)
         PersonalDictionaryEditor(disabled = false, showTitle = false)
+        SharedDictionarySection()
     }
 }

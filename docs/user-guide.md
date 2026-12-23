@@ -153,6 +153,8 @@ brightness: follow system, light, dark, or black (AMOLED). Changes apply at once
 
 Use **Personal Dictionary** for predictable corrections, such as `heard phrase => preferred phrase`. Bulk paste and UTF-8 imports up to 1 MiB let you preview additions, skip duplicates, and fix invalid mappings. These are text corrections; they do not train Orukeet or supply it with recognition hints. The optional [Arabic transliteration example](examples/arabic-transliteration.txt) is an editable starting point, not enabled automatically.
 
+Turn on **Share words with FUTO Keyboard** on the same page to use Android's personal dictionary, the list FUTO Keyboard also reads and edits. A word added or deleted in one app changes in the other. Voice Input must be an enabled keyboard, because Android gives only enabled keyboards access. Dictation takes the capitals from shared words (`futo` becomes `FUTO`, `open ai` becomes `OpenAI`) but does not replace similar-sounding words; use a `heard => preferred` entry for those. Your own entries win over shared words. Shared words of one or two letters are ignored, and a name that is also a common word, such as `Will`, gets its capital everywhere; add the lowercase spelling to the shared list too to stop that.
+
 Enable **S1-mini by Superwhisper** under **Transcript Cleanup** for local English rewriting after Stop. It is off by default. Choose style, structure, context, and how long to keep the model warm. If cleanup times out or fails, the app keeps the raw transcript. Final dictionary corrections run after cleanup.
 
 Known non-English input bypasses cleanup. For recognizers that cannot report a language, enabled cleanup assumes English; turn it off for non-English dictation on those paths.

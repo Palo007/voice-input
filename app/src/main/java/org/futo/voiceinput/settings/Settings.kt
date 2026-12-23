@@ -315,6 +315,8 @@ val ALLOW_UNDERTRAINED_LANGUAGES = SettingsKey(booleanPreferencesKey("allow_unde
 val MANUALLY_SELECT_LANGUAGE = SettingsKey(booleanPreferencesKey("manually_select_language"), false)
 
 val PERSONAL_DICTIONARY = SettingsKey(stringPreferencesKey("personal_dict"), "")
+/** Use Android's personal dictionary, which FUTO Keyboard reads too, for dictation. */
+val SHARE_KEYBOARD_DICTIONARY = SettingsKey(booleanPreferencesKey("share_keyboard_dictionary"), false)
 
 val THEME_KEY = SettingsKey(
     key = stringPreferencesKey("activeThemeOption"),
