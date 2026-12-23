@@ -430,6 +430,17 @@ abstract class RecordingSession {
         true
     }
 
+    /** Null while the shared dictionary is off, unavailable or not read yet. */
+    internal val wordSuggestions: SharedWords? get() = sharedWords.takeIf { it !== SharedWords.NONE }
+
+    /** After a word was added or removed during this dictation. */
+    internal suspend fun reloadSharedWords() {
+        if (privateTarget) return
+        val generation = recognitionGeneration
+        val words = SharedDictionary.forDictation(context)
+        if (generation == recognitionGeneration) sharedWords = words
+    }
+
     private fun correctWords(text: String): String =
         PersonalVocabulary.apply(text, personalVocabulary, sharedWords)
 
@@ -803,6 +814,8 @@ abstract class RecordingSession {
 
     protected open fun routedModelChanged(modelName: String?) {}
 
+    protected open fun sharedWordsLoaded() {}
+
     /** Live-text models replay audio from the start of a recording, so they cannot be swapped in mid-recording. */
     fun dictationLanguageSwitchableWhileRecording(): Boolean = DictationLanguage.values().all { language ->
         routedSelection(language)?.runtimeId?.toSpeechBackendType()?.let { !isStreamingRuntime(it) } ?: true
@@ -1019,7 +1032,10 @@ abstract class RecordingSession {
             personalVocabulary = if (liveBenchmarkSession != null || privateTarget) "" else context.getSetting(PERSONAL_DICTIONARY)
             sharedWords = SharedWords.NONE
             // Read next to the start: another app answers, and recording must not wait for it.
-            if (liveBenchmarkSession == null && !privateTarget) launch { sharedWords = SharedDictionary.forDictation(context) }
+            if (liveBenchmarkSession == null && !privateTarget) launch {
+                sharedWords = SharedDictionary.forDictation(context)
+                sharedWordsLoaded()
+            }
             val readiness = modelLifecycle.readiness(selection)
             selectedManagedModel = readiness?.model
             selectedModelName = modelCaption(readiness?.model, backendType)

@@ -6,6 +6,9 @@ package org.futo.voiceinput
  * because a typing dictionary holds many words and would replace correct ones (other word endings).
  */
 internal class SharedWords(words: Collection<String>) {
+    /** For the suggestion bar; prepared on first use, off the main thread. */
+    val suggestions by lazy { WordSuggestions(words) }
+
     private val tokens: Map<String, String>
     private val phrases: Map<String, String>
     private val phrasePattern: Regex?

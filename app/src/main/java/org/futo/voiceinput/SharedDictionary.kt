@@ -50,10 +50,9 @@ internal object SharedDictionary {
         }.size
     }
 
-    /** Removes the word in every language. */
-    fun delete(context: Context, word: String) {
-        context.contentResolver.delete(Words.CONTENT_URI, "${Words.WORD}=?", arrayOf(word))
-    }
+    /** Removes the word in every language. Returns false when nothing was removed. */
+    fun delete(context: Context, word: String): Boolean =
+        context.contentResolver.delete(Words.CONTENT_URI, "${Words.WORD}=?", arrayOf(word)) > 0
 
     /** The words for correcting dictation. Dictation must go on without them, so a failure gives none. */
     suspend fun forDictation(context: Context): SharedWords = try {

@@ -13,12 +13,14 @@ sealed class DictationEdit(val repeats: Boolean) {
         // Typed text is editor content: keep it out of any log line that prints the edit.
         override fun toString() = "Type"
     }
+    /** Replaces [from] with [to] when it is still the last text before the cursor, apart from punctuation and spaces. */
+    class ReplaceWord(val from: String, val to: String) : DictationEdit(repeats = false)
     /** Moves the cursor one character back or [forward], like the arrow keys. */
     data class MoveCursor(val forward: Boolean) : DictationEdit(repeats = true)
 }
 
-/** A letter [distance] UTF-16 units before the cursor, [length] units long, becomes [text]. */
-internal data class LowercaseTarget(val distance: Int, val length: Int, val text: String)
+/** The text [distance] UTF-16 units before the cursor, [length] units long, becomes [text]. */
+internal data class ReplaceTarget(val distance: Int, val length: Int, val text: String)
 
 /** Remove [deleteBefore] UTF-16 units before the cursor, then insert [insert]. */
 internal data class DictationEditPlan(val deleteBefore: Int, val insert: String) {
@@ -53,7 +55,7 @@ internal object DictationEditing {
      * letters keeps a word together, so names such as "O'Brien" or "Jean-Luc" are skipped whole. Each tap moves one word further back,
      * because the word changed last no longer starts with a capital.
      */
-    fun lowercaseTarget(window: String, pronounI: Boolean = true): LowercaseTarget? {
+    fun lowercaseTarget(window: String, pronounI: Boolean = true): ReplaceTarget? {
         // A full window may start inside a word ("Phone" of "iPhone"); such a word is not judged.
         val truncated = window.length >= LOWERCASE_CONTEXT_CHARS
         val skipped = if (window.isNotEmpty() && window[0].isLowSurrogate()) 1 else 0
@@ -72,10 +74,19 @@ internal object DictationEditing {
             val word = text.substring(i, end)
             if (isPlainCapitalized(word, pronounI)) {
                 val first = word.codePointAt(0)
-                return LowercaseTarget(text.length - i, Character.charCount(first), String(Character.toChars(Character.toLowerCase(first))))
+                return ReplaceTarget(text.length - i, Character.charCount(first), String(Character.toChars(Character.toLowerCase(first))))
             }
         }
         return null
+    }
+
+    /** Null when the text before the cursor no longer ends with the word to replace. */
+    fun replaceTarget(before: String, edit: DictationEdit.ReplaceWord): ReplaceTarget? {
+        val end = before.indexOfLast { isWordPart(it.code) } + 1
+        val start = end - edit.from.length
+        if (edit.from.isEmpty() || start < 0 || !before.startsWith(edit.from, start)) return null
+        if (start > 0 && isWordPart(before.codePointBefore(start))) return null
+        return ReplaceTarget(before.length - start, edit.from.length, edit.to)
     }
 
     /**
@@ -109,11 +120,14 @@ internal object DictationEditing {
         is DictationEdit.Type -> DictationEditPlan(0, edit.text)
         // Moves the cursor without changing text; applied by the editor, not as a plan.
         is DictationEdit.MoveCursor -> DictationEditPlan(0, "")
-        // Rewrites the text from the letter to the cursor; used only without absolute offsets.
-        DictationEdit.Lowercase -> lowercaseTarget(before, pronounI)?.let {
-            DictationEditPlan(it.distance, it.text + before.substring(before.length - it.distance + it.length))
-        } ?: DictationEditPlan(0, "")
+        DictationEdit.Lowercase -> rewrite(before, lowercaseTarget(before, pronounI))
+        is DictationEdit.ReplaceWord -> rewrite(before, replaceTarget(before, edit))
     }
+
+    /** Rewrites the text from the target to the cursor; used only without absolute offsets. */
+    private fun rewrite(before: String, target: ReplaceTarget?): DictationEditPlan =
+        if (target == null) DictationEditPlan(0, "")
+        else DictationEditPlan(target.distance, target.text + before.substring(before.length - target.distance + target.length))
 
     /** Like a keyboard: deleting removes the selection, inserting replaces it. */
     fun selectionReplacement(edit: DictationEdit): String = when (edit) {
@@ -121,7 +135,7 @@ internal object DictationEditing {
         DictationEdit.Period -> "."
         DictationEdit.Space -> " "
         is DictationEdit.Type -> edit.text
-        DictationEdit.Lowercase -> error("Lowercase leaves a selection unchanged")
+        DictationEdit.Lowercase, is DictationEdit.ReplaceWord -> error("The edit leaves a selection unchanged")
         is DictationEdit.MoveCursor -> error("Moving the cursor leaves the text unchanged")
     }
 

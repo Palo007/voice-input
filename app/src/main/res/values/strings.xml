@@ -293,7 +293,7 @@
     <string name="dictionary_too_large">The dictionary import is too large. Use at most 1 MiB of text.</string>
     <string name="dictionary_import_failed">Could not read this file. Choose an accessible plain-text .txt file and try again.</string>
     <string name="shared_dictionary_title">Share words with FUTO Keyboard</string>
-    <string name="shared_dictionary_subtitle">Uses Android\'s personal dictionary, the list FUTO Keyboard also uses. Dictation takes the capitals from these words. Other enabled keyboards can read them too.</string>
+    <string name="shared_dictionary_subtitle">Uses Android\'s personal dictionary, the list FUTO Keyboard also uses. Dictation takes the capitals from these words. With Editing buttons while dictating on, the voice keyboard also suggests them above the buttons. Other enabled keyboards can read them too.</string>
     <string name="shared_dictionary_enable_keyboard">Android only lets enabled keyboards use this list. Turn on Voice Input in the keyboard settings, then come back.</string>
     <string name="shared_dictionary_open_keyboards">Open keyboard settings</string>
     <string name="shared_dictionary_field">Find or add a shared word</string>
@@ -311,6 +311,15 @@
     <string name="shared_dictionary_delete">Delete “%s”</string>
     <string name="shared_dictionary_delete_message">This also removes it from FUTO Keyboard and other keyboards that use this list.</string>
     <string name="shared_dictionary_delete_confirm">Delete</string>
+    <string name="suggestion_hint">Tap the middle word to save it</string>
+    <string name="suggestion_known">In your dictionary</string>
+    <string name="suggestion_saved">Saved. Tap again to undo</string>
+    <string name="suggestion_saved_capital">Saved with the capital. Tap to undo</string>
+    <string name="suggestion_failed">Could not change the shared dictionary</string>
+    <string name="suggestion_save_description">Save %s to the shared dictionary</string>
+    <string name="suggestion_undo_description">Remove %s from the shared dictionary again</string>
+    <string name="suggestion_known_description">%s is in the shared dictionary</string>
+    <string name="suggestion_replace_description">Replace %1$s with %2$s</string>
     <string name="shared_dictionary_failed">Could not use the shared dictionary. Reopen this page to try again.</string>
     <string name="manual_language_selection_toggle_subtitle">Avoids model switching delay if you have multiple languages enabled</string>
     <string name="unpaid_futo_voice_input">Unpaid FUTO Voice Input Moonshine</string>

@@ -165,7 +165,7 @@ internal class ImeInsertionSession(
         val snapshot = editor.snapshot() ?: return false
         val start = minOf(snapshot.selectionStart, snapshot.selectionEnd)
         val end = maxOf(snapshot.selectionStart, snapshot.selectionEnd)
-        if (edit == DictationEdit.Lowercase) return lowercase(snapshot, start)
+        if (edit == DictationEdit.Lowercase || edit is DictationEdit.ReplaceWord) return replaceBefore(edit, snapshot, start)
         // Even an empty replacement removes the selection.
         if (start != end) return editor.edit(0, DictationEditing.selectionReplacement(edit))
         val before = snapshot.text.substring(0, start)
@@ -177,19 +177,20 @@ internal class ImeInsertionSession(
         return editor.edit(plan.deleteBefore, if (space) plan.insert + " " else plan.insert)
     }
 
-    /** Changes only the one letter where offsets are known, so links or mentions in between survive. */
-    private fun lowercase(snapshot: InsertionSnapshot, start: Int): Boolean {
-        // A selection is left alone: there is no obvious letter to change.
+    /** Changes only the letter or word where offsets are known, so links or mentions around it survive. */
+    private fun replaceBefore(edit: DictationEdit, snapshot: InsertionSnapshot, start: Int): Boolean {
+        // A selection is left alone: there is no obvious text to change.
         if (start != maxOf(snapshot.selectionStart, snapshot.selectionEnd)) return true
-        val before = snapshot.text.substring(0, start).takeLast(DictationEditing.LOWERCASE_CONTEXT_CHARS)
+        val before = snapshot.text.substring(0, start).takeLast(DictationEditing.contextChars(edit))
         if (snapshot.offset < 0) {
-            // Without offsets the text from the letter is rewritten, which drops links and
-            // formatting in it, so only nearby letters are changed.
-            val plan = DictationEditing.plan(before, DictationEdit.Lowercase, pronounI)
+            // Without offsets the text from the change is rewritten, which drops links and
+            // formatting in it, so only nearby text is changed.
+            val plan = DictationEditing.plan(before, edit, pronounI)
             if (plan.isNoop || plan.deleteBefore > DictationEditing.CONTEXT_CHARS) return true
             return editor.edit(plan.deleteBefore, plan.insert)
         }
-        val target = DictationEditing.lowercaseTarget(before, pronounI) ?: return true
+        val target = (if (edit is DictationEdit.ReplaceWord) DictationEditing.replaceTarget(before, edit)
+            else DictationEditing.lowercaseTarget(before, pronounI)) ?: return true
         val cursor = snapshot.offset + start
         val from = cursor - target.distance
         val after = cursor + target.text.length - target.length

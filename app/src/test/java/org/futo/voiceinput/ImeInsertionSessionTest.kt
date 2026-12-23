@@ -742,4 +742,26 @@ class ImeInsertionSessionTest {
         assertTrue(ImeInsertionSession(editor).edit(DictationEdit.Lowercase) { })
         assertTrue(editor.text.startsWith("Far "))
     }
+
+    @Test fun aSuggestionReplacesTheLastWordAndDictationGoesOn() {
+        for (offsets in listOf(true, false)) {
+            val editor = Editor("I met Sorbinek. ").apply { extracted = offsets }
+            val session = ImeInsertionSession(editor)
+            var frozen = 0
+            assertTrue(session.edit(DictationEdit.ReplaceWord("Sorbinek", "Zorbinek")) { frozen++ })
+            assertEquals("I met Zorbinek. ", editor.text)
+            assertEquals(editor.text.length, editor.start)
+            assertEquals(1, frozen)
+            assertTrue(session.finish("Today", "en"))
+            assertEquals("I met Zorbinek. Today", editor.text)
+        }
+    }
+
+    @Test fun aLateSuggestionTapChangesNothing() {
+        val editor = Editor("I met Sorbinek today")
+        val session = ImeInsertionSession(editor)
+        assertTrue(session.edit(DictationEdit.ReplaceWord("Sorbinek", "Zorbinek")) {})
+        assertTrue(session.edit(DictationEdit.ReplaceWord("day", "Day")) {})
+        assertEquals("I met Sorbinek today", editor.text)
+    }
 }

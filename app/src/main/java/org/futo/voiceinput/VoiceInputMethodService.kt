@@ -337,6 +337,7 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, SavedState
         newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         inputSession.insertion?.selectionChanged(newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        recognizer.refreshSuggestions()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

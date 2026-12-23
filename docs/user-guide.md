@@ -168,6 +168,15 @@ Use **Personal Dictionary** for predictable corrections, such as `heard phrase =
 
 Turn on **Share words with FUTO Keyboard** on the same page to use Android's personal dictionary, the list FUTO Keyboard also reads and edits. A word added or deleted in one app changes in the other. Voice Input must be an enabled keyboard, because Android gives only enabled keyboards access. Dictation takes the capitals from shared words (`futo` becomes `FUTO`, `open ai` becomes `OpenAI`) but does not replace similar-sounding words; use a `heard => preferred` entry for those. Your own entries win over shared words. Shared words of one or two letters are ignored, and a name that is also a common word, such as `Will`, gets its capital everywhere; add the lowercase spelling to the shared list too to stop that.
 
+### Suggestions while you dictate
+
+With **Share words with FUTO Keyboard** and **Editing buttons while dictating** both on, the voice keyboard shows a row of words in place of the waveform and its message, once the first words are in the field:
+
+- **Middle:** the last word before the cursor. `+` means it is not in the shared list; tap it to save it. Tap again to undo, as long as you are in the same dictation. `✓` means it is already in the list.
+- **Sides:** words from the shared list that look like the last one to three words (`Sorbinek` or `zor binek` for `Zorbinek`), or start with what you typed on the letter keys, and otherwise the same word with a capital or small first letter. Tap one to replace the word. Dictation goes on.
+
+A word is saved exactly as shown. If it only has a capital because it starts a sentence, tap the small-letter version first, then save it; otherwise dictation writes it with a capital everywhere. Suggestions come only from the shared list, not from a full dictionary of the language. Private fields show none. Warnings, such as recording ending soon, appear below the words.
+
 Enable **S1-mini by Superwhisper** under **Transcript Cleanup** for local English rewriting after Stop. It is off by default. Choose style, structure, context, and how long to keep the model warm. If cleanup times out or fails, the app keeps the raw transcript. Final dictionary corrections run after cleanup.
 
 Known non-English input bypasses cleanup. For recognizers that cannot report a language, enabled cleanup assumes English; turn it off for non-English dictation on those paths.
