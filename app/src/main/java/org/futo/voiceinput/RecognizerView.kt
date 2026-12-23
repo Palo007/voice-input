@@ -598,6 +598,7 @@ abstract class RecognizerView {
         // Committing live text is only safe while the recognizer will stop resending it.
         if (!dictationEditing || !recognizer.isDictationEditingActive) return
         applyDictationEdit(edit) { recognizer.freezeLiveText() }
+        userIsCorrecting()
         refreshSuggestions()
     }
 
@@ -661,6 +662,9 @@ abstract class RecognizerView {
      * dictation cannot (no live text from pauses and no editing buttons).
      */
     fun freezeLiveTextForUserEdit(): Boolean = recognizer.freezeLiveText()
+
+    /** The user moved the cursor or edited the field: silence does not stop the recording for a while. */
+    fun userIsCorrecting() = recognizer.pauseSilenceStopForCorrection()
 
     /** Language signals from the keyboard or the calling app; locale tags only. */
     protected open fun probeKeyboardLanguage(): DiagnosticLanguageProbe? = null

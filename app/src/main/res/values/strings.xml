@@ -218,7 +218,7 @@
     <string name="stop_on_silence">Automatically stop on silence</string>
     <string name="stop_on_silence_info">If you speak with pauses, you may wish to disable the option below. You can also pause automatic stopping temporarily by tapping and holding.</string>
     <string name="stop_dictation_on_focus_loss">Stop dictation when leaving the text field</string>
-    <string name="stop_dictation_on_focus_loss_info">Keyboard only. Tapping anywhere outside the keyboard (a Send button, the text field, another app), switching apps or locking the screen stops dictation, keeps the live text already shown (no final pass) and switches back to your previous keyboard, so the next text field does not start dictation. A tap while a stopped recording is still being processed does not discard it when no text is shown yet.</string>
+    <string name="stop_dictation_on_focus_loss_info">Keyboard only. Tapping outside the text field, sending your message, going to another text field, switching apps or locking the screen stops dictation, keeps the live text already shown (no final pass) and switches back to your previous keyboard, so the next text field does not start dictation. Tapping a word in the same text to correct it keeps dictation running. A tap outside takes about a second to stop it. Emptying the whole field counts as sending. After Stop, wait for the text before you send.</string>
     <string name="end_of_speech_profile">End-of-speech timing</string>
     <string name="end_of_speech_fast">Fast — stops after about 1 second</string>
     <string name="end_of_speech_balanced">Balanced — stops after about 2 seconds</string>
