@@ -247,8 +247,10 @@ internal class ImeInsertionSession(
 
     /** Changes only the letter or word where offsets are known, so links or mentions around it survive. */
     private fun replaceBefore(edit: DictationEdit, snapshot: InsertionSnapshot, start: Int): Boolean {
+        val end = maxOf(snapshot.selectionStart, snapshot.selectionEnd)
+        if (edit is DictationEdit.ReplaceWord && (start != end || edit.after.isNotEmpty())) return replaceWordAt(edit, snapshot, end)
         // A selection is left alone: there is no obvious text to change.
-        if (start != maxOf(snapshot.selectionStart, snapshot.selectionEnd)) return true
+        if (start != end) return true
         val before = snapshot.text.substring(0, start).takeLast(DictationEditing.contextChars(edit))
         if (snapshot.offset < 0) {
             // Without offsets the text from the change is rewritten, which drops links and
@@ -263,6 +265,17 @@ internal class ImeInsertionSession(
         val from = cursor - target.distance
         val after = cursor + target.text.length - target.length
         return editor.replaceRange(from, from + target.length, target.text, after)
+    }
+
+    /** Replaces a word that is selected or has the cursor inside it; only where offsets are known. */
+    private fun replaceWordAt(edit: DictationEdit.ReplaceWord, snapshot: InsertionSnapshot, cursor: Int): Boolean {
+        if (snapshot.offset < 0 || !snapshot.text.startsWith(edit.after, cursor)) return true
+        val before = snapshot.text.substring(0, cursor).takeLast(DictationEditing.CONTEXT_CHARS)
+        val target = DictationEditing.replaceTarget(before, edit) ?: return true
+        if (edit.after.isNotEmpty() && target.distance != target.length) return true
+        val from = snapshot.offset + cursor - target.distance
+        val to = from + target.length + edit.after.length
+        return editor.replaceRange(from, to, target.text, snapshot.offset + cursor + target.text.length - target.length)
     }
 
     fun selectionChanged(start: Int, end: Int, candidatesStart: Int, candidatesEnd: Int) {

@@ -13,8 +13,12 @@ sealed class DictationEdit(val repeats: Boolean) {
         // Typed text is editor content: keep it out of any log line that prints the edit.
         override fun toString() = "Type"
     }
-    /** Replaces [from] with [to] when it is still the last text before the cursor, apart from punctuation and spaces. */
-    class ReplaceWord(val from: String, val to: String) : DictationEdit(repeats = false)
+    /**
+     * Replaces [from] with [to] when it is still the last text before the cursor, apart from punctuation
+     * and spaces. [after] is the rest of the word when the cursor is inside it. The end of a selection
+     * counts as the cursor.
+     */
+    class ReplaceWord(val from: String, val to: String, val after: String = "") : DictationEdit(repeats = false)
     /** Moves the cursor one character back or [forward], like the arrow keys. */
     data class MoveCursor(val forward: Boolean) : DictationEdit(repeats = true)
 }

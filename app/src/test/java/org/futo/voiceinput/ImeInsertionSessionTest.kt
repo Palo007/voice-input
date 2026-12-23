@@ -765,6 +765,34 @@ class ImeInsertionSessionTest {
         assertEquals("I met Sorbinek today", editor.text)
     }
 
+    @Test fun aSuggestionReplacesASelectedWord() {
+        val editor = Editor("I met Sorbinek today", 6, 14)
+        val session = ImeInsertionSession(editor)
+        assertTrue(session.edit(DictationEdit.ReplaceWord("Sorbinek", "Zorbineks")) {})
+        assertEquals("I met Zorbineks today", editor.text)
+        assertEquals(15, editor.start)
+        assertEquals(15, editor.end)
+    }
+
+    @Test fun aSuggestionReplacesTheWordAroundTheCursor() {
+        val editor = Editor("I met Sorbinek today", 10)
+        val session = ImeInsertionSession(editor)
+        assertTrue(session.edit(DictationEdit.ReplaceWord("Sorb", "Zorbinek", after = "inek")) {})
+        assertEquals("I met Zorbinek today", editor.text)
+        assertEquals(14, editor.start)
+        assertEquals(1, editor.rangeReplacements)
+    }
+
+    @Test fun aWordAroundTheCursorIsLeftAloneWhenItChangedOrHasNoOffsets() {
+        for (offsets in listOf(true, false)) {
+            val editor = Editor("I met Sorbinek today", 10).apply { extracted = offsets }
+            val session = ImeInsertionSession(editor)
+            val after = if (offsets) "ina" else "inek"
+            assertTrue(session.edit(DictationEdit.ReplaceWord("Sorb", "Zorbinek", after)) {})
+            assertEquals("I met Sorbinek today", editor.text)
+        }
+    }
+
     // Stop when the field is sent or left: the app empties it, or restarts input elsewhere.
 
     private class Sent(var on: Boolean = true) {

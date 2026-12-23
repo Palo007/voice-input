@@ -53,6 +53,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -608,17 +609,33 @@ abstract class RecognizerView {
     /** Words saved from the bar in this dictation; only these can be taken back there. */
     private val savedWords = mutableSetOf<String>()
     private var savingJob: Job? = null
+    /** The [SharedDictionary.version] that the recognizer's words include. */
+    private var sharedWordsVersion = SharedDictionary.version.value
 
-    /** Reads the last word before the cursor again. Call after the field's text or cursor changed; main thread. */
+    /** Reads the word at the cursor again. Call after the field's text or cursor changed; main thread. */
     fun refreshSuggestions() {
         suggestionJob?.cancel()
         if (!dictationEditing || privateTarget) { suggestions = null; return }
         suggestionJob = lifecycleScope.launch {
             // One change of the field arrives as several calls.
             delay(SUGGESTION_DELAY_MS)
+            val version = SharedDictionary.version.value
+            if (version != sharedWordsVersion) {
+                recognizer.reloadSharedWords()
+                sharedWordsVersion = version
+            }
             val words = recognizer.wordSuggestions
-            val text = if (words == null) null else textBeforeCursor(WordSuggestions.CONTEXT_CHARS)?.toString()
-            val bar = if (words == null || text == null) null else withContext(Dispatchers.Default) { words.suggestions.bar(text) }
+            val text = if (words == null) null else textBeforeCursor(WordSuggestions.CONTEXT_CHARS, withSelection = true)?.toString()
+            val bar = if (words == null || text == null) null else {
+                val after = textAfterCursor(WordSuggestions.AFTER_CHARS)?.toString().orEmpty()
+                withContext(Dispatchers.Default) {
+                    val language = dictationLanguage ?: DictationLanguage.values().firstOrNull { it.tag == commandLanguage }
+                        ?: TextLanguageGuess.guess(text)
+                    // The other language too, for a word of it in the middle of the text.
+                    val lists = DictationLanguage.values().sortedBy { it != language }.asSequence().mapNotNull { WordLists.get(context, it) }
+                    words.suggestions.bar(text, after, lists)
+                }
+            }
             suggestions = when {
                 bar != null -> SuggestionBarState(bar, justSaved = bar.known && bar.word in savedWords)
                 // Back to the waveform, a tap meant for a word would stop dictation.
@@ -644,7 +661,6 @@ abstract class RecognizerView {
                 ensureActive()
                 // A word that was already there is not this dictation's to remove.
                 if (undo) savedWords.remove(word) else if (changed) savedWords.add(word)
-                recognizer.reloadSharedWords()
                 if (undo && !changed) showSaveFailed()
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
@@ -670,12 +686,15 @@ abstract class RecognizerView {
     protected open fun probeKeyboardLanguage(): DiagnosticLanguageProbe? = null
 
     /** Up to [maxChars] before the cursor, where the host can read them. Never log or store them. */
-    protected open fun textBeforeCursor(maxChars: Int): CharSequence? = null
+    protected open fun textBeforeCursor(maxChars: Int, withSelection: Boolean = false): CharSequence? = null
+
+    protected open fun textAfterCursor(maxChars: Int): CharSequence? = null
 
     private fun selectDictationLanguage(language: DictationLanguage) {
         if (dictationLanguage == null || language == dictationLanguage) return
         if (!recognizer.setDictationLanguage(language)) return
         dictationLanguage = language
+        refreshSuggestions()
         // A manual tap is remembered for the next dictation.
         lifecycleScope.launch { context.setSetting(DICTATION_LANGUAGE, language.tag) }
     }
@@ -719,6 +738,9 @@ abstract class RecognizerView {
             // The waveform changes many times a second; only the content below redraws for it.
             val recording by remember { derivedStateOf { presentation.isRecording } }
             val awake by remember { derivedStateOf { presentation.phase != RecognitionUiPhase.Inactive } }
+            // A word saved from the menu of selected text changes the suggestions too.
+            val sharedWords by SharedDictionary.version.collectAsState()
+            LaunchedEffect(sharedWords) { refreshSuggestions() }
             val view = LocalView.current
             DisposableEffect(view, awake) {
                 view.keepScreenOn = awake
@@ -738,7 +760,7 @@ abstract class RecognizerView {
                     onEdit = if (dictationEditing) ::dictationEdit else null,
                     lettersOpen = lettersOpen, onLettersOpen = ::showLetters,
                     suggestions = suggestions,
-                    onSuggestion = { dictationEdit(DictationEdit.ReplaceWord(it.from, it.to)) },
+                    onSuggestion = { dictationEdit(DictationEdit.ReplaceWord(it.from, it.to, it.after)) },
                     onSuggestionWord = ::toggleSharedWord) {
                     if (firstWaveformFrame && state.bars.isNotEmpty()) {
                         firstWaveformFrame = false

@@ -182,12 +182,22 @@ Turn on **Share words with FUTO Keyboard** on the same page to use Android's per
 
 ### Suggestions while you dictate
 
-With **Share words with FUTO Keyboard** and **Editing buttons while dictating** both on, the voice keyboard shows a row of words in place of the waveform and its message, once the first words are in the field:
+With **Share words with FUTO Keyboard** and **Editing buttons while dictating** both on, the voice keyboard shows a row of words in place of the waveform and its message, once the first words are in the field. Tap a word to replace the last one; swipe the row sideways for more. Dictation goes on.
 
-- **Middle:** the last word before the cursor. `+` means it is not in the shared list; tap it to save it. Tap again to undo, as long as you are in the same dictation. `✓` means it is already in the list.
-- **Sides:** words from the shared list that look like the last one to three words (`Sorbinek` or `zor binek` for `Zorbinek`), or start with what you typed on the letter keys, and otherwise the same word with a capital or small first letter. Tap one to replace the word. Dictation goes on.
+The row belongs to the last word before the cursor. Tap inside a word, or select it, to get suggestions for that one; a few apps do not tell keyboards where the cursor is, and there only the last word can be replaced. The suggestions are, in this order:
 
-A word is saved exactly as shown. If it only has a capital because it starts a sentence, tap the small-letter version first, then save it; otherwise dictation writes it with a capital everywhere. Suggestions come only from the shared list, not from a full dictionary of the language. Private fields show none. Warnings, such as recording ending soon, appear below the words.
+- words from the shared list that look like the last one to three words (`Sorbinek` or `zor binek` for `Zorbinek`);
+- common Slovak or English words that are spelled or sound alike, or start with what you typed on the letter keys, with accents added (`vyskusat` gives `vyskúšať`);
+- the same word with a capital or small first letter.
+
+The word lists are part of the app and work offline.
+
+### Save a word
+
+- **Any word:** select it in the text and choose **Add to dictionary** in the menu that appears, next to Copy and Paste; it may be behind the three dots. This also works outside dictation and with short names of several words. Some apps do not show entries of other apps in this menu.
+- **A word in none of the lists** is also the first one in the row, with a `+`. Tap it to save it. Tap again to undo, as long as you are in the same dictation.
+
+Both need Voice Input to be an enabled keyboard. A word is saved exactly as shown. If it only has a capital because it starts a sentence, change it to the small-letter version first, then save it; otherwise dictation writes it with a capital everywhere. Private fields show no suggestions. Warnings, such as recording ending soon, appear below the words.
 
 Enable **S1-mini by Superwhisper** under **Transcript Cleanup** for local English rewriting after Stop. It is off by default. Choose style, structure, context, and how long to keep the model warm. If cleanup times out or fails, the app keeps the raw transcript. Final dictionary corrections run after cleanup.
 

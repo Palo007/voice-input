@@ -47,10 +47,49 @@ class WordSuggestionsTest {
         assertFalse(pairs("Ďakujem").any { it.second == "Ďakujem" })
     }
 
-    @Test fun similarWordsLeaveRoomForTheSmallLetterVersion() {
+    private val list = WordList("the\ntable\nstole\nstolí\nstola\nstolička\nneviem\nviem\n")
+    private fun listed(before: String, after: String = "", own: WordSuggestions = words) =
+        own.bar(before, after, sequenceOf(list))!!
+
+    @Test fun anUnknownWordOffersItsOtherCapitalSecond() {
         val many = WordSuggestions(listOf("stolí", "stola", "stolička"))
-        assertEquals("Stole" to "stole", many.bar("Stole")!!.suggestions.last().let { it.from to it.to })
-        assertEquals(2, many.bar("na stole")!!.suggestions.size)
+        assertEquals("Stole" to "stole", many.bar("Stole")!!.suggestions[1].let { it.from to it.to })
+        assertEquals(3, many.bar("na stole")!!.suggestions.size)
+    }
+
+    @Test fun aListedWordNeedsNoSavingAndOffersItsOtherCapitalLast() {
+        val bar = listed("na stole")
+        assertTrue(bar.familiar)
+        assertFalse(bar.known)
+        assertEquals("Stole", bar.suggestions.last().to)
+        assertTrue(bar.suggestions.map { it.to }.containsAll(listOf("stolí", "stola")))
+        assertFalse(listed("na Zorbinku").familiar)
+    }
+
+    @Test fun sharedWordsComeBeforeListedOnes() =
+        assertEquals("stolár", listed("na stole", own = WordSuggestions(listOf("stolár"))).suggestions.first().to)
+
+    @Test fun listedWordsKeepTheCapitalOfTheWord() =
+        assertTrue(listed("Stole").suggestions.any { it.to == "Stolí" })
+
+    @Test fun twoWordsHeardForOneAreJoined() {
+        // "viem" is a word itself, so it is left alone.
+        assertFalse(listed("ne viem").suggestions.any { it.from == "ne viem" })
+        assertEquals("ta ble" to "table", listed("ta ble").suggestions.first().let { it.from to it.to })
+    }
+
+    @Test fun theListOfTheOtherLanguageCountsWhenItHasTheWord() {
+        val english = WordList("receive\n")
+        assertTrue(words.bar("receive", "", sequenceOf(list, english))!!.familiar)
+    }
+
+    @Test fun aCursorInsideAWordTakesTheWholeWord() {
+        val bar = listed("na sto", "le je")
+        assertEquals("stole", bar.word)
+        bar.suggestions.first().let { assertEquals("sto" to "le", it.from to it.after) }
+        assertNull(words.bar("I don'", "t know"))
+        assertEquals("", listed("na stole", " je").suggestions.first().after)
+        assertEquals("stole", listed("na stole ", "je").word)
     }
 
     @Test fun nothingWithoutAWord() {

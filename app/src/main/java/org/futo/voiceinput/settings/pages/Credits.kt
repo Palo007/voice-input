@@ -140,6 +140,22 @@ fun CreditsScreen(openDependencies: () -> Unit = {}, navController: NavHostContr
         )
 
         CreditItem(
+            name = "Slovak National Corpus",
+            thanksFor = "Slovak word list for suggestions, for non-commercial use; notices in WORD-LISTS-NOTICES.txt",
+            link = "https://korpus.sk/frekvencne-zoznamy/",
+            license = "CC BY-NC 4.0",
+            copyright = "Ľ. Štúr Institute of Linguistics, Slovak Academy of Sciences"
+        )
+
+        CreditItem(
+            name = "AOSP LatinIME dictionaries",
+            thanksFor = "English word list for suggestions; notices in WORD-LISTS-NOTICES.txt",
+            link = "https://android.googlesource.com/platform/packages/inputmethods/LatinIME/",
+            license = "Apache 2.0",
+            copyright = "The Android Open Source Project; includes dictionaries © Lexiteria LLC"
+        )
+
+        CreditItem(
             name = "PocketFFT",
             thanksFor = stringResource(R.string.thanks_for_the_fft_library_used_to_convert_audio_to_model_input),
             link = "https://gitlab.mpcdf.mpg.de/mtr/pocketfft/-/blob/master/LICENSE.md",

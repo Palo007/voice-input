@@ -158,8 +158,13 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, SavedState
         override val compact: Boolean = true
         override fun probeKeyboardLanguage() = org.futo.voiceinput.diagnostics.KeyboardLanguageProbe
             .fromInputMethod(this@VoiceInputMethodService, currentInputEditorInfo)
-        override fun textBeforeCursor(maxChars: Int): CharSequence? =
-            runCatching { currentInputConnection?.getTextBeforeCursor(maxChars, 0) }.getOrNull()
+        override fun textBeforeCursor(maxChars: Int, withSelection: Boolean): CharSequence? = runCatching {
+            val before = currentInputConnection?.getTextBeforeCursor(maxChars, 0)
+            val selected = if (withSelection && before != null) currentInputConnection?.getSelectedText(0) else null
+            if (selected.isNullOrEmpty()) before else "$before$selected".takeLast(maxChars)
+        }.getOrNull()
+        override fun textAfterCursor(maxChars: Int): CharSequence? =
+            runCatching { currentInputConnection?.getTextAfterCursor(maxChars, 0) }.getOrNull()
         override val context: Context
             get() = this@VoiceInputMethodService
         override val lifecycleScope: LifecycleCoroutineScope
