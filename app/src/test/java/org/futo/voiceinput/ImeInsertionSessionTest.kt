@@ -742,4 +742,256 @@ class ImeInsertionSessionTest {
         assertTrue(ImeInsertionSession(editor).edit(DictationEdit.Lowercase) { })
         assertTrue(editor.text.startsWith("Far "))
     }
+
+    @Test fun aSuggestionReplacesTheLastWordAndDictationGoesOn() {
+        for (offsets in listOf(true, false)) {
+            val editor = Editor("I met Sorbinek. ").apply { extracted = offsets }
+            val session = ImeInsertionSession(editor)
+            var frozen = 0
+            assertTrue(session.edit(DictationEdit.ReplaceWord("Sorbinek", "Zorbinek")) { frozen++ })
+            assertEquals("I met Zorbinek. ", editor.text)
+            assertEquals(editor.text.length, editor.start)
+            assertEquals(1, frozen)
+            assertTrue(session.finish("Today", "en"))
+            assertEquals("I met Zorbinek. Today", editor.text)
+        }
+    }
+
+    @Test fun aLateSuggestionTapChangesNothing() {
+        val editor = Editor("I met Sorbinek today")
+        val session = ImeInsertionSession(editor)
+        assertTrue(session.edit(DictationEdit.ReplaceWord("Sorbinek", "Zorbinek")) {})
+        assertTrue(session.edit(DictationEdit.ReplaceWord("day", "Day")) {})
+        assertEquals("I met Sorbinek today", editor.text)
+    }
+
+    @Test fun aSuggestionReplacesASelectedWord() {
+        val editor = Editor("I met Sorbinek today", 6, 14)
+        val session = ImeInsertionSession(editor)
+        assertTrue(session.edit(DictationEdit.ReplaceWord("Sorbinek", "Zorbineks")) {})
+        assertEquals("I met Zorbineks today", editor.text)
+        assertEquals(15, editor.start)
+        assertEquals(15, editor.end)
+    }
+
+    @Test fun aSuggestionReplacesTheWordAroundTheCursor() {
+        val editor = Editor("I met Sorbinek today", 10)
+        val session = ImeInsertionSession(editor)
+        assertTrue(session.edit(DictationEdit.ReplaceWord("Sorb", "Zorbinek", after = "inek")) {})
+        assertEquals("I met Zorbinek today", editor.text)
+        assertEquals(14, editor.start)
+        assertEquals(1, editor.rangeReplacements)
+    }
+
+    @Test fun aWordAroundTheCursorIsLeftAloneWhenItChangedOrHasNoOffsets() {
+        for (offsets in listOf(true, false)) {
+            val editor = Editor("I met Sorbinek today", 10).apply { extracted = offsets }
+            val session = ImeInsertionSession(editor)
+            val after = if (offsets) "ina" else "inek"
+            assertTrue(session.edit(DictationEdit.ReplaceWord("Sorb", "Zorbinek", after)) {})
+            assertEquals("I met Sorbinek today", editor.text)
+        }
+    }
+
+    // Stop when the field is sent or left: the app empties it, or restarts input elsewhere.
+
+    private class Sent(var on: Boolean = true) {
+        var stops = 0
+        var session: ImeInsertionSession? = null
+        val field = SentField({ on }) { stops++; session?.cancel(); true }
+        fun session(editor: InsertionEditor) =
+            ImeInsertionSession(editor, freezeLiveText = { true }, sentField = field).also { session = it }
+    }
+
+    private fun Editor.clear(rest: String = "") {
+        text = rest
+        moveTo(rest.length)
+        composingStart = -1
+        composingEnd = -1
+    }
+
+    @Test fun anEmptiedFieldStopsDictationAlsoWithAnInvisibleRest() {
+        for (rest in listOf("", "\n", "\u200B")) {
+            val editor = Editor()
+            val sent = Sent()
+            val session = sent.session(editor)
+            assertTrue(session.partial("hello"))
+            editor.clear(rest)
+            session.selectionChanged(rest.length, rest.length, -1, -1)
+            assertEquals(1, sent.stops)
+            assertFalse(session.partial("hello again"))
+            assertEquals(rest, editor.text)
+        }
+    }
+
+    @Test fun liveTextNoticesAnEmptiedFieldBeforeItsReport() {
+        val editor = Editor()
+        val sent = Sent()
+        val session = sent.session(editor)
+        assertTrue(session.partial("hello"))
+        editor.clear()
+        assertFalse(session.partial("hello again"))
+        assertEquals(1, sent.stops)
+        assertEquals("", editor.text)
+    }
+
+    @Test fun sendingADraftStopsDictationBeforeAnyLiveText() {
+        val editor = Editor("draft")
+        val sent = Sent()
+        val session = sent.session(editor)
+        editor.clear()
+        session.selectionChanged(0, 0, -1, -1)
+        assertEquals(1, sent.stops)
+    }
+
+    @Test fun anEmptyFieldAtTheStartIsNotSent() {
+        val editor = Editor()
+        val sent = Sent()
+        val session = sent.session(editor)
+        session.selectionChanged(0, 0, -1, -1)
+        assertTrue(session.partial("hello"))
+        // A late report of the empty field.
+        session.selectionChanged(0, 0, -1, -1)
+        assertEquals(0, sent.stops)
+        assertTrue(session.isComposing)
+    }
+
+    @Test fun aTapOnAWordKeepsDictating() {
+        val editor = Editor()
+        val sent = Sent()
+        val session = sent.session(editor)
+        assertTrue(session.partial("one two"))
+        editor.moveTo(0)
+        session.selectionChanged(0, 0, 0, 7)
+        assertFalse(session.isComposing)
+        assertTrue(session.partial("zero"))
+        assertEquals("zero one two", editor.text)
+        assertEquals(0, sent.stops)
+    }
+
+    @Test fun ourOwnDeletingToEmptyIsNotSentButALaterSendIs() {
+        val editor = Editor()
+        val sent = Sent()
+        val session = sent.session(editor)
+        assertTrue(session.partial("hello"))
+        assertTrue(session.edit(DictationEdit.DeleteWord) { })
+        assertEquals("", editor.text)
+        session.selectionChanged(0, 0, -1, -1)
+        assertTrue(session.partial("again"))
+        assertEquals(0, sent.stops)
+        editor.clear()
+        session.selectionChanged(0, 0, -1, -1)
+        assertEquals(1, sent.stops)
+    }
+
+    @Test fun aFailedReadIsNotAnEmptiedField() {
+        val editor = Editor()
+        val sent = Sent()
+        val session = sent.session(editor)
+        assertTrue(session.partial("hello"))
+        editor.clear()
+        editor.extracted = false
+        session.selectionChanged(0, 0, -1, -1)
+        editor.available = false
+        session.selectionChanged(0, 0, -1, -1)
+        assertEquals(0, sent.stops)
+    }
+
+    @Test fun theFinalResultDoesNotStartTheNextMessage() {
+        val editor = Editor()
+        val session = Sent().session(editor)
+        assertTrue(session.partial("hello"))
+        editor.clear()
+        assertTrue(session.finish("hello world", "en"))
+        assertEquals("", editor.text)
+    }
+
+    @Test fun withTheSettingOffAnEmptiedFieldChangesNothing() {
+        val editor = Editor()
+        val sent = Sent(on = false)
+        val session = sent.session(editor)
+        assertTrue(session.partial("hello"))
+        editor.clear()
+        session.selectionChanged(0, 0, -1, -1)
+        assertFalse(session.isElsewhere(Editor(), otherKey = true, settled = true))
+        assertTrue(session.partial("again"))
+        assertEquals("again", editor.text)
+        assertEquals(0, sent.stops)
+    }
+
+    @Test fun aBlankFieldIsNotSentByTheFirstLiveText() {
+        for (rest in listOf("\n", "\u200B", " ")) {
+            val editor = Editor(rest)
+            val sent = Sent()
+            val session = sent.session(editor)
+            session.selectionChanged(1, 1, -1, -1)
+            assertTrue(session.partial("hello"))
+            assertEquals(0, sent.stops)
+        }
+    }
+
+    @Test fun liveTextThatIsOnlyALineBreakIsNotSent() {
+        val editor = Editor()
+        val sent = Sent()
+        val session = sent.session(editor)
+        assertTrue(session.partial("\n") || editor.text.isEmpty())
+        session.selectionChanged(editor.start, editor.end, 0, editor.text.length)
+        assertTrue(session.partial("hello"))
+        assertEquals(0, sent.stops)
+    }
+
+    private fun ImeInsertionSession.elsewhere(text: String, otherKey: Boolean = false, settled: Boolean = true) =
+        isElsewhere(Editor(text), otherKey, settled)
+
+    @Test fun restartedInputWithOurTextChangedByTheAppIsTheSameField() {
+        val session = Sent().session(Editor())
+        assertTrue(session.partial("one two three"))
+        for (same in listOf("one two three", "one  three", "one 2 three", "One two three", "one two three @Anna")) {
+            assertFalse(same, session.elsewhere(same))
+            assertFalse(same, session.elsewhere(same, otherKey = true))
+        }
+        for (other in listOf("", "\n", "Dear Sir or Madam")) assertTrue(other, session.elsewhere(other))
+        assertFalse(session.isElsewhere(Editor("x").apply { available = false }, otherKey = false, settled = true))
+        assertFalse(session.isElsewhere(Editor("x").apply { extracted = false }, otherKey = false, settled = true))
+    }
+
+    @Test fun beforeAnyLiveTextAnotherFieldIsKnownByItsKindOrText() {
+        val session = Sent().session(Editor())
+        assertFalse(session.elsewhere(""))
+        assertTrue(session.elsewhere("", otherKey = true))
+        assertTrue(session.elsewhere("other field"))
+        // Right after focus an app may still fill in a draft or change the kind of field.
+        assertFalse(session.elsewhere("", otherKey = true, settled = false))
+        assertFalse(session.elsewhere("draft", settled = false))
+    }
+
+    @Test fun afterOurOwnDeletingToEmptyARestartIsNotASend() {
+        val session = Sent().session(Editor())
+        assertTrue(session.partial("hello"))
+        assertTrue(session.edit(DictationEdit.DeleteWord) { })
+        assertFalse(session.elsewhere(""))
+    }
+
+    @Test fun anAppThatRestartsInputOnATapKeepsDictating() {
+        for (moved in listOf(false, true)) {
+            val old = Editor()
+            val key = ImeEditorKey("editor", 1, 1)
+            val lifecycle = ImeInputSessionLifecycle(freezeLiveText = { true }) { }
+            lifecycle.startInput(key, old, restarting = false)
+            assertTrue(lifecycle.startView(old, old, automaticSpacing = true))
+            val session = checkNotNull(lifecycle.insertion)
+            assertTrue(session.partial("one two"))
+            if (moved) {
+                old.moveTo(3)
+                session.selectionChanged(3, 3, 0, 7)
+            }
+            val new = Editor("one two", 3)
+            lifecycle.startInput(key, new, restarting = true)
+            assertFalse(lifecycle.startView(new, new, automaticSpacing = true))
+            assertSame(session, lifecycle.insertion)
+            assertTrue(session.finish("and", "en"))
+            assertEquals("one and two", new.text)
+            assertEquals("one two", old.text)
+        }
+    }
 }

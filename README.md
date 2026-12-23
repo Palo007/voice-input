@@ -6,7 +6,7 @@ This is [Palo007's fork](https://github.com/Palo007/voice-input) of
 [Today20092/voice-input](https://github.com/Today20092/voice-input), which is itself a fork of
 [FUTO Voice Input](https://github.com/futo-org/voice-input). It adds the changes below on
 top of that work. They were developed with AI assistance and tested by hand on a phone.
-Current version: **1.7.0**. Get the APK from the
+Current version: **1.8.0**. Get the APK from the
 [Releases page](https://github.com/Palo007/voice-input/releases/latest).
 
 **Models and languages** (issue #52)
@@ -27,6 +27,14 @@ Current version: **1.7.0**. Get the APK from the
 - Dictation goes on at the new cursor after you move the cursor or edit the field
   while recording (1.5.2).
 - Editing bar rearranged beside the SK and EN buttons (1.5.1).
+
+**1.8.0**
+- Suggestions while you dictate: a row you can swipe, for the last word or one you tap or
+  select. It uses Slovak and English word lists built into the app.
+- Optional dictionary shared with FUTO Keyboard. **Add to dictionary** in the menu of
+  selected text saves a word.
+- Tapping a word to correct it no longer stops dictation.
+- The SK | EN button follows the language of the words before the cursor.
 
 **1.7.0**
 - Live text at pauses: short pauses no longer end a sentence so often. The last stretch of
@@ -63,8 +71,8 @@ Current version: **1.7.0**. Get the APK from the
 
 Per-version details are in [docs/releases](docs/releases/) (see
 [1.5.0](docs/releases/v1.5.0.md), [1.5.1](docs/releases/v1.5.1.md),
-[1.5.2](docs/releases/v1.5.2.md), [1.6.0](docs/releases/v1.6.0.md) and
-[1.7.0](docs/releases/v1.7.0.md)). The original README of this project follows.
+[1.5.2](docs/releases/v1.5.2.md), [1.6.0](docs/releases/v1.6.0.md),
+[1.7.0](docs/releases/v1.7.0.md) and [1.8.0](docs/releases/v1.8.0.md)). The original README of this project follows.
 
 ---
 

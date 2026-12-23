@@ -1,6 +1,16 @@
 package org.futo.voiceinput
 
 object PersonalVocabulary {
+    /** Corrects with the shared keyboard dictionary first, then with the user's own entries, which win. */
+    internal fun apply(text: String, vocabulary: String, shared: SharedWords): String =
+        apply(shared.apply(text, heardPatterns(vocabulary)), vocabulary)
+
+    private fun heardPattern(heard: String) =
+        Regex("(?i)(?<![\\p{L}\\p{N}])${Regex.escape(heard)}(?![\\p{L}\\p{N}])")
+
+    private fun heardPatterns(vocabulary: String): List<Regex> = vocabulary.split(ENTRY_SEPARATOR)
+        .filter { "=>" in it }.map { it.substringBefore("=>").trim() }.filter(String::isNotEmpty).map(::heardPattern)
+
     fun apply(text: String, vocabulary: String): String {
         if (text.isBlank() || vocabulary.isBlank()) return text
 
@@ -15,9 +25,7 @@ object PersonalVocabulary {
                 ?.map(String::trim)
                 ?.takeIf { it.all(String::isNotEmpty) }
         }.forEach { (heard, preferred) ->
-            corrected = Regex(
-                "(?i)(?<![\\p{L}\\p{N}])${Regex.escape(heard)}(?![\\p{L}\\p{N}])"
-            ).replace(corrected) { preferred }
+            corrected = heardPattern(heard).replace(corrected) { preferred }
         }
 
         entries.filterNot { it.contains("=>") }

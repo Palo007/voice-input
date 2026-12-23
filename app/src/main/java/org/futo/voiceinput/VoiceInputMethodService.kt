@@ -7,7 +7,9 @@ import android.content.IntentFilter
 import android.content.res.Configuration
 import android.inputmethodservice.InputMethodService
 import android.os.Build
+import android.os.SystemClock
 import android.text.InputType
+import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -55,6 +57,8 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.futo.voiceinput.commands.FieldKind
 import org.futo.voiceinput.commands.FieldProfile
@@ -154,6 +158,13 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, SavedState
         override val compact: Boolean = true
         override fun probeKeyboardLanguage() = org.futo.voiceinput.diagnostics.KeyboardLanguageProbe
             .fromInputMethod(this@VoiceInputMethodService, currentInputEditorInfo)
+        override fun textBeforeCursor(maxChars: Int, withSelection: Boolean): CharSequence? = runCatching {
+            val before = currentInputConnection?.getTextBeforeCursor(maxChars, 0)
+            val selected = if (withSelection && before != null) currentInputConnection?.getSelectedText(0) else null
+            if (selected.isNullOrEmpty()) before else "$before$selected".takeLast(maxChars)
+        }.getOrNull()
+        override fun textAfterCursor(maxChars: Int): CharSequence? =
+            runCatching { currentInputConnection?.getTextAfterCursor(maxChars, 0) }.getOrNull()
         override val context: Context
             get() = this@VoiceInputMethodService
         override val lifecycleScope: LifecycleCoroutineScope
@@ -166,7 +177,12 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, SavedState
             currentContent = content
         }
 
+        /** The last [onCancel] switched to the previous keyboard. */
+        var switchedBack = false
+            private set
+
         override fun onCancel() {
+            switchedBack = false
             inputSession.cancel()
             val switched = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 switchToPreviousInputMethod()
@@ -175,6 +191,7 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, SavedState
             }
             // Without a previous keyboard, close; otherwise the panel would stay open with nothing running.
             if (!switched) requestHideSelf(0)
+            switchedBack = switched
         }
 
         override val privateTarget: Boolean
@@ -228,14 +245,12 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, SavedState
         decorView?.setViewTreeLifecycleOwner(this)
         decorView?.setViewTreeSavedStateRegistryOwner(this)
 
-        // A tap outside the keyboard (an app's Send button, the field, another app) arrives as
-        // ACTION_OUTSIDE on the decor view; the tap itself still goes to the app underneath.
+        // A tap outside the keyboard arrives as ACTION_OUTSIDE on the decor view; the tap itself
+        // still goes to the app underneath.
         window.window?.addFlags(WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH)
         decorView?.setOnTouchListener { _, event ->
             if (event.actionMasked != MotionEvent.ACTION_OUTSIDE) return@setOnTouchListener false
-            // After recording has stopped, a tap must not discard a result that is all still to come.
-            // With text already in the field it is stopped, as the tap may move the cursor.
-            if (!recognizer.isFinalizing || inputSession.insertion?.holdsText == true) stopDictationKeepingText()
+            onTapOutside()
             // Consumed, so the dialog never treats it as a cancelling outside touch.
             true
         }
@@ -257,11 +272,22 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, SavedState
         }
     }
 
-    private val inputSession: ImeInputSessionLifecycle = ImeInputSessionLifecycle(
-        freezeLiveText = { recognizer.freezeLiveTextForUserEdit() }) { recognizer.reset() }
-    private var changingConfiguration = false
-
     @Volatile private var stopOnFocusLoss = STOP_DICTATION_ON_FOCUS_LOSS.default
+    private var changingConfiguration = false
+    /** Until then (uptime) this keyboard is being replaced: a field that gets it meanwhile must not dictate. */
+    private var leavingUntil = 0L
+    private var dictationStartedAt = 0L
+
+    /** Waits for a sign that a tap outside the keyboard was in the text field. */
+    private var tapOutside: Job? = null
+    private var hasSelection = false
+
+    private val inputSession: ImeInputSessionLifecycle = ImeInputSessionLifecycle(
+        freezeLiveText = { recognizer.freezeLiveTextForUserEdit() },
+        sentField = SentField(enabled = { stopOnFocusLoss }, stop = { stopUnlessPending() })) {
+        tapOutside?.cancel()
+        recognizer.reset()
+    }
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -273,21 +299,74 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, SavedState
      * STOP_DICTATION_ON_FOCUS_LOSS: ends the current dictation, keeps the live text shown so far
      * (the composing text is committed as it stands; no final pass) and switches back to the
      * previous keyboard, as a finished dictation does, so the next field does not dictate.
-     * On a tap outside the keyboard this runs on the touch down, before the app handles the tap.
+     * Returns whether dictation was stopped.
      */
-    private fun stopDictationKeepingText() {
-        if (!stopOnFocusLoss || changingConfiguration || !recognizer.isDictating) return
+    private fun stopDictationKeepingText(): Boolean {
+        if (!stopOnFocusLoss || changingConfiguration || !recognizer.isDictating) return false
         runCatching { recognizer.onCancel() }.onFailure {
             inputSession.cancel()
             org.futo.voiceinput.diagnostics.AppDiagnostics.event(
                 org.futo.voiceinput.diagnostics.DiagnosticEvent.KEYBOARD_SWITCH_FAILED, error = it)
         }
+        // Android starts the next field in the same go, before it replaces this keyboard.
+        if (recognizer.switchedBack) leavingUntil = SystemClock.uptimeMillis() + LEAVING_MS
+        return true
+    }
+
+    /** The app emptied the field, or a tap missed it. A result that is all still to come is not discarded. */
+    private fun stopUnlessPending(): Boolean {
+        if (recognizer.isFinalizing && inputSession.insertion?.holdsText != true) return false
+        return stopDictationKeepingText()
+    }
+
+    /**
+     * Android does not tell where the tap landed (it zeroes the position), and it may be on a word
+     * to correct. In the text field a tap shows up as a click, a cursor move or a request for the
+     * keyboard; without any of these it was elsewhere, and dictation stops.
+     */
+    private fun onTapOutside() {
+        if (!stopOnFocusLoss || !recognizer.isDictating || tapOutside?.isActive == true) return
+        tapOutside = lifecycle.coroutineScope.launch {
+            delay(TAP_SIGN_MS)
+            // With a word selected the tap may be on the app's Cut and Paste menu.
+            if (BuildConfig.DEBUG) Log.d(TAP_TAG, "no sign from the field, selection=$hasSelection")
+            if (!hasSelection) stopUnlessPending()
+        }
+    }
+
+    /** Never log more than [sign]. */
+    private fun onFieldSign(sign: String) {
+        if (tapOutside?.isActive != true) return
+        if (BuildConfig.DEBUG) Log.d(TAP_TAG, "in the field: $sign")
+        tapOutside?.cancel()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onViewClicked(focusChanged: Boolean) {
+        @Suppress("DEPRECATION")
+        super.onViewClicked(focusChanged)
+        onFieldSign("click")
+    }
+
+    override fun onShowInputRequested(flags: Int, configChange: Boolean): Boolean {
+        onFieldSign("show")
+        return super.onShowInputRequested(flags, configChange)
+    }
+
+    private fun insertionEditor() = currentInputConnection?.let { connection ->
+        InputConnectionInsertionEditor(connection) { currentInputConnection === connection }
     }
 
     override fun onStartInput(info: EditorInfo, restarting: Boolean) {
         super.onStartInput(info, restarting)
-        inputSession.startInput(ImeEditorKey(info.packageName, info.fieldId, info.inputType, info.imeOptions),
-            currentInputConnection, restarting)
+        onFieldSign("start")
+        hasSelection = info.initialSelStart != info.initialSelEnd
+        val key = ImeEditorKey(info.packageName, info.fieldId, info.inputType, info.imeOptions)
+        // Sending a message, or another field on the same web page, may only restart input. A result
+        // still to come cannot be saved here: it belongs to the old connection.
+        if (restarting && inputSession.isElsewhere(key, insertionEditor(),
+                settled = SystemClock.uptimeMillis() - dictationStartedAt > SETTLE_MS)) stopDictationKeepingText()
+        inputSession.startInput(key, currentInputConnection, restarting)
     }
 
     override fun onEvaluateFullscreenMode(): Boolean = false
@@ -309,11 +388,16 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, SavedState
         val formatting = InsertionFormatting(field, { commandOptions }, LastDictationMemory.shared,
             ImeEditorKey(info.packageName, info.fieldId, info.inputType, info.imeOptions))
 
+        if (SystemClock.uptimeMillis() < leavingUntil) return
         val connection = currentInputConnection
-        val editor = connection?.let { InputConnectionInsertionEditor(it) { currentInputConnection === it } }
+        val editor = insertionEditor()
         val textClass = info.inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT
         if (inputSession.startView(connection, editor, automaticSpacing = textClass && field.kind == FieldKind.Text, formatting)) {
+            dictationStartedAt = SystemClock.uptimeMillis()
             recognizer.init()
+        } else if (restarting) {
+            // Some apps restart input instead of reporting a moved cursor.
+            recognizer.userIsCorrecting()
         }
     }
 
@@ -334,7 +418,14 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, SavedState
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int,
         newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        hasSelection = newSelStart != newSelEnd
         inputSession.insertion?.selectionChanged(newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        // Reports of our own live text come while it is composing; the others are moves and edits by the user.
+        if ((oldSelStart != newSelStart || oldSelEnd != newSelEnd) && inputSession.insertion?.isComposing == false) {
+            onFieldSign("cursor")
+            recognizer.userIsCorrecting()
+        }
+        recognizer.refreshSuggestions()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -351,5 +442,15 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, SavedState
         inputSession.cancel()
         super.onDestroy()
         handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+    }
+
+    private companion object {
+        /** Bounded, in case Android keeps this service alive for the next time it is chosen. */
+        const val LEAVING_MS = 2_000L
+        /** Apps may still change the field this long after it got the focus. */
+        const val SETTLE_MS = 3_000L
+        /** Long enough for a long press that selects a word. */
+        const val TAP_SIGN_MS = 1_200L
+        const val TAP_TAG = "TapOutside"
     }
 }

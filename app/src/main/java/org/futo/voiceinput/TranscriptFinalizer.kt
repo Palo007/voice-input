@@ -23,7 +23,7 @@ internal object TranscriptFinalizer {
     suspend fun clean(
         context: Context, raw: String, backend: SpeechBackendType,
         detectedLanguage: String?, forcedLanguage: String?, vocabulary: String,
-        report: DiagnosticSession?, onCleaning: suspend () -> Unit = {}
+        report: DiagnosticSession?, sharedWords: SharedWords = SharedWords.NONE, onCleaning: suspend () -> Unit = {}
     ): FinalTranscript {
         val started = SystemClock.elapsedRealtime()
         report?.event(DiagnosticEvent.CLEANUP_STARTED)
@@ -32,7 +32,7 @@ internal object TranscriptFinalizer {
         report?.event(DiagnosticEvent.CLEANUP_FINISHED, mapOf(
             DiagnosticMetric.DURATION_MS to SystemClock.elapsedRealtime() - started,
             DiagnosticMetric.APPLIED to if (s1.applied) 1L else 0L), reportId = s1.diagnosticReportId)
-        val result = withContext(Dispatchers.Default) { finish(s1, vocabulary) }
+        val result = withContext(Dispatchers.Default) { finish(s1, vocabulary, sharedWords) }
         val capture = try {
             if (s1.diagnosticReportId != null && context.getSetting(S1_MINI_TRANSCRIPT_DIAGNOSTICS)) {
                 S1MiniTranscriptCapture.create(s1.diagnosticReportId, System.currentTimeMillis(), raw,
@@ -44,7 +44,8 @@ internal object TranscriptFinalizer {
         return result.copy(capture = capture)
     }
 
-    internal fun finish(s1: S1MiniCleanupResult, vocabulary: String): FinalTranscript {
-        return FinalTranscript(PersonalVocabulary.apply(s1.text, vocabulary), s1.validEmpty)
+    internal fun finish(s1: S1MiniCleanupResult, vocabulary: String,
+        sharedWords: SharedWords = SharedWords.NONE): FinalTranscript {
+        return FinalTranscript(PersonalVocabulary.apply(s1.text, vocabulary, sharedWords), s1.validEmpty)
     }
 }

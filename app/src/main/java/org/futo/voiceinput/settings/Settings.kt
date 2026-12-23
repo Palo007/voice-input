@@ -124,9 +124,9 @@ val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
     name = "settings", produceMigrations = { listOf(RemovedEngineMigration) })
 val ENABLE_SOUND = SettingsKey(booleanPreferencesKey("enable_sounds"), true)
 /**
- * IME only: a tap outside the keyboard, leaving the field, switching apps or locking the screen
- * stops dictation, keeps the live text shown so far and switches back to the previous keyboard.
- * Off by default.
+ * IME only: a tap outside the keyboard and the text field, leaving the field, sending its text (the
+ * app empties it), switching apps or locking the screen stops dictation, keeps the live text shown
+ * so far and switches back to the previous keyboard. A tap in the field does not. Off by default.
  */
 val STOP_DICTATION_ON_FOCUS_LOSS =
     SettingsKey(booleanPreferencesKey("stop_dictation_on_focus_loss"), false)
@@ -315,6 +315,8 @@ val ALLOW_UNDERTRAINED_LANGUAGES = SettingsKey(booleanPreferencesKey("allow_unde
 val MANUALLY_SELECT_LANGUAGE = SettingsKey(booleanPreferencesKey("manually_select_language"), false)
 
 val PERSONAL_DICTIONARY = SettingsKey(stringPreferencesKey("personal_dict"), "")
+/** Use Android's personal dictionary, which FUTO Keyboard reads too, for dictation. */
+val SHARE_KEYBOARD_DICTIONARY = SettingsKey(booleanPreferencesKey("share_keyboard_dictionary"), false)
 
 val THEME_KEY = SettingsKey(
     key = stringPreferencesKey("activeThemeOption"),

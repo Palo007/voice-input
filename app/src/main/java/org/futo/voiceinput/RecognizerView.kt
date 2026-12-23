@@ -53,6 +53,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -78,10 +79,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.layout
 import androidx.lifecycle.LifecycleCoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.futo.voiceinput.ml.RunState
 import org.futo.voiceinput.recognition.RecognitionModel
+import org.futo.voiceinput.recognition.TextLanguageGuess
 import org.futo.voiceinput.settings.ENABLE_SOUND
 import org.futo.voiceinput.settings.DICTATION_LANGUAGE
 import org.futo.voiceinput.settings.ROUTE_BY_LANGUAGE
@@ -170,20 +178,21 @@ fun InnerRecognize(
         onDrawn()
     }
 
-    val text = when (state) {
-        MagnitudeState.NOT_TALKED_YET -> stringResource(R.string.try_saying_something)
-        MagnitudeState.MIC_MAY_BE_BLOCKED -> stringResource(R.string.no_audio_detected_is_your_microphone_blocked)
-        MagnitudeState.TALKING -> stringResource(R.string.listening)
-        MagnitudeState.ENDING_SOON_30S -> stringResource(R.string.ending_soon_30s)
-        MagnitudeState.ENDING_SOON_VAD -> stringResource(R.string.ending_soon_vad)
-    }
-
     Text(
-        text,
+        magnitudeText(state),
         modifier = Modifier.fillMaxWidth(),
         textAlign = TextAlign.Center,
         color = MaterialTheme.colorScheme.onSurface
     )
+}
+
+@Composable
+private fun magnitudeText(state: MagnitudeState): String = when (state) {
+    MagnitudeState.NOT_TALKED_YET -> stringResource(R.string.try_saying_something)
+    MagnitudeState.MIC_MAY_BE_BLOCKED -> stringResource(R.string.no_audio_detected_is_your_microphone_blocked)
+    MagnitudeState.TALKING -> stringResource(R.string.listening)
+    MagnitudeState.ENDING_SOON_30S -> stringResource(R.string.ending_soon_30s)
+    MagnitudeState.ENDING_SOON_VAD -> stringResource(R.string.ending_soon_vad)
 }
 
 @Composable
@@ -322,11 +331,12 @@ fun ColumnScope.PartialDecodingResult(text: String) {
 }
 
 @Composable
-fun RecognitionContent(state: RecognitionUiState, compact: Boolean = false,
+internal fun RecognitionContent(state: RecognitionUiState, compact: Boolean = false,
     onFinish: () -> Unit = {},
     dictationLanguage: DictationLanguage? = null, onDictationLanguage: (DictationLanguage) -> Unit = {},
     dictationLanguageLocked: Boolean = false, onEdit: ((DictationEdit) -> Unit)? = null,
     lettersOpen: Boolean = false, onLettersOpen: ((Boolean) -> Unit)? = null,
+    suggestions: SuggestionBarState? = null, onSuggestion: (WordSuggestion) -> Unit = {}, onSuggestionWord: (String) -> Unit = {},
     onWaveformDrawn: () -> Unit = {}) {
     if (state.phase == RecognitionUiPhase.Inactive) return
     // With the editing buttons, the content is widened under the window's close button; only the
@@ -347,7 +357,12 @@ fun RecognitionContent(state: RecognitionUiState, compact: Boolean = false,
                 if (compact) {
                     Row(verticalAlignment = Alignment.Top) {
                         Column(Modifier.weight(1f)) {
-                            InnerRecognize(state.bars, state.magnitude, compact = true, onDrawn = onWaveformDrawn)
+                            // Before the first words the waveform shows that the microphone works.
+                            if (suggestions != null && state.partialText.isNotBlank()) {
+                                val calm = state.magnitude == MagnitudeState.TALKING || state.magnitude == MagnitudeState.NOT_TALKED_YET
+                                SuggestionBar(suggestions, if (calm) null else magnitudeText(state.magnitude),
+                                    onSuggestion, onSuggestionWord)
+                            } else InnerRecognize(state.bars, state.magnitude, compact = true, onDrawn = onWaveformDrawn)
                         }
                         IconButton(onClick = onFinish, modifier = Modifier.size(48.dp)) {
                             Icon(painterResource(R.drawable.ic_stop), contentDescription = stringResource(R.string.finish_recording))
@@ -513,6 +528,8 @@ private object RecognizerSounds {
     }
 }
 
+private const val SUGGESTION_DELAY_MS = 60L
+
 abstract class RecognizerView {
     protected open val liveBenchmarkSession: org.futo.voiceinput.benchmark.LiveBenchmarkSession? get() = null
     protected open val compact: Boolean = false
@@ -582,7 +599,78 @@ abstract class RecognizerView {
         // Committing live text is only safe while the recognizer will stop resending it.
         if (!dictationEditing || !recognizer.isDictationEditingActive) return
         applyDictationEdit(edit) { recognizer.freezeLiveText() }
+        userIsCorrecting()
+        refreshSuggestions()
     }
+
+    /** The suggestion bar; null while the shared dictionary or the editing buttons are off. */
+    private var suggestions by mutableStateOf<SuggestionBarState?>(null)
+    private var suggestionJob: Job? = null
+    /** Words saved from the bar in this dictation; only these can be taken back there. */
+    private val savedWords = mutableSetOf<String>()
+    private var savingJob: Job? = null
+    /** The [SharedDictionary.version] that the recognizer's words include. */
+    private var sharedWordsVersion = SharedDictionary.version.value
+
+    /** Reads the word at the cursor again. Call after the field's text or cursor changed; main thread. */
+    fun refreshSuggestions() {
+        suggestionJob?.cancel()
+        if (!dictationEditing || privateTarget) { suggestions = null; return }
+        suggestionJob = lifecycleScope.launch {
+            // One change of the field arrives as several calls.
+            delay(SUGGESTION_DELAY_MS)
+            val version = SharedDictionary.version.value
+            if (version != sharedWordsVersion) {
+                recognizer.reloadSharedWords()
+                sharedWordsVersion = version
+            }
+            val words = recognizer.wordSuggestions
+            val text = if (words == null) null else textBeforeCursor(WordSuggestions.CONTEXT_CHARS, withSelection = true)?.toString()
+            val bar = if (words == null || text == null) null else {
+                val after = textAfterCursor(WordSuggestions.AFTER_CHARS)?.toString().orEmpty()
+                withContext(Dispatchers.Default) {
+                    val language = dictationLanguage ?: DictationLanguage.values().firstOrNull { it.tag == commandLanguage }
+                        ?: TextLanguageGuess.guess(text)
+                    // The other language too, for a word of it in the middle of the text.
+                    val lists = DictationLanguage.values().sortedBy { it != language }.asSequence().mapNotNull { WordLists.get(context, it) }
+                    words.suggestions.bar(text, after, lists)
+                }
+            }
+            suggestions = when {
+                bar != null -> SuggestionBarState(bar, justSaved = bar.known && bar.word in savedWords)
+                // Back to the waveform, a tap meant for a word would stop dictation.
+                words != null && suggestions != null -> SuggestionBarState(null, justSaved = false)
+                else -> null
+            }
+        }
+    }
+
+    /** Saves [word] to the shared dictionary, or takes it back when it was saved from the bar just now. */
+    private fun toggleSharedWord(word: String) {
+        val shown = suggestions ?: return
+        // Until the last tap is done and shown, another one could mean either.
+        if (shown.bar?.word != word || savingJob?.isActive == true) return
+        val undo = shown.justSaved
+        if (!undo && shown.bar.known) return
+        savingJob = lifecycleScope.launch {
+            try {
+                // reset() cancels the rest, but a tapped word is still saved.
+                val changed = withContext(Dispatchers.IO + NonCancellable) {
+                    if (undo) SharedDictionary.delete(context, word) else SharedDictionary.add(context, listOf(word)) > 0
+                }
+                ensureActive()
+                // A word that was already there is not this dictation's to remove.
+                if (undo) savedWords.remove(word) else if (changed) savedWords.add(word)
+                if (undo && !changed) showSaveFailed()
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                showSaveFailed()
+            }
+            refreshSuggestions()
+        }
+    }
+
+    private fun showSaveFailed() = Toast.makeText(context, R.string.suggestion_failed, Toast.LENGTH_SHORT).show()
 
     /**
      * The user moved the cursor or edited the target field during dictation: the live text shown
@@ -591,28 +679,48 @@ abstract class RecognizerView {
      */
     fun freezeLiveTextForUserEdit(): Boolean = recognizer.freezeLiveText()
 
+    /** The user moved the cursor or edited the field: silence does not stop the recording for a while. */
+    fun userIsCorrecting() = recognizer.pauseSilenceStopForCorrection()
+
     /** Language signals from the keyboard or the calling app; locale tags only. */
     protected open fun probeKeyboardLanguage(): DiagnosticLanguageProbe? = null
+
+    /** Up to [maxChars] before the cursor, where the host can read them. Never log or store them. */
+    protected open fun textBeforeCursor(maxChars: Int, withSelection: Boolean = false): CharSequence? = null
+
+    protected open fun textAfterCursor(maxChars: Int): CharSequence? = null
 
     private fun selectDictationLanguage(language: DictationLanguage) {
         if (dictationLanguage == null || language == dictationLanguage) return
         if (!recognizer.setDictationLanguage(language)) return
         dictationLanguage = language
+        refreshSuggestions()
         // A manual tap is remembered for the next dictation.
         lifecycleScope.launch { context.setSetting(DICTATION_LANGUAGE, language.tag) }
     }
 
-    /** Probes the keyboard language and decides the button's state before the recognizer starts. */
+    /**
+     * Decides the button's state before the recognizer starts: the keyboard's language, then the
+     * words before the cursor, then the last manual choice.
+     */
     private suspend fun prepareDictationLanguage() {
         val probe = probeKeyboardLanguage()
         KeyboardLanguageProbe.report(probe)
         val visible = liveBenchmarkSession == null &&
             context.getSetting(ROUTE_BY_LANGUAGE) && recognizer.slovakModelInstalled()
         val language = if (visible) probe?.resolvedLanguage()
+            ?: guessLanguageFromText()
             ?: DictationLanguage.fromSetting(context.getSetting(DICTATION_LANGUAGE)) else null
         dictationLanguage = language
         recognizer.setDictationLanguage(language)
     }
+
+    /** A guess never leads to a download prompt: a language without its model is not chosen. */
+    private suspend fun guessLanguageFromText(): DictationLanguage? {
+        if (privateTarget) return null
+        return TextLanguageGuess.guess(textBeforeCursor(TextLanguageGuess.MAX_CHARS))?.takeIf { recognizer.canDictate(it) }
+    }
+
     private val microphoneState = mutableStateOf(MicrophoneRouteState())
 
     @Composable
@@ -630,6 +738,9 @@ abstract class RecognizerView {
             // The waveform changes many times a second; only the content below redraws for it.
             val recording by remember { derivedStateOf { presentation.isRecording } }
             val awake by remember { derivedStateOf { presentation.phase != RecognitionUiPhase.Inactive } }
+            // A word saved from the menu of selected text changes the suggestions too.
+            val sharedWords by SharedDictionary.version.collectAsState()
+            LaunchedEffect(sharedWords) { refreshSuggestions() }
             val view = LocalView.current
             DisposableEffect(view, awake) {
                 view.keepScreenOn = awake
@@ -647,7 +758,10 @@ abstract class RecognizerView {
                     dictationLanguage = dictationLanguage, onDictationLanguage = ::selectDictationLanguage,
                     dictationLanguageLocked = dictationLanguageLocked,
                     onEdit = if (dictationEditing) ::dictationEdit else null,
-                    lettersOpen = lettersOpen, onLettersOpen = ::showLetters) {
+                    lettersOpen = lettersOpen, onLettersOpen = ::showLetters,
+                    suggestions = suggestions,
+                    onSuggestion = { dictationEdit(DictationEdit.ReplaceWord(it.from, it.to, it.after)) },
+                    onSuggestionWord = ::toggleSharedWord) {
                     if (firstWaveformFrame && state.bars.isNotEmpty()) {
                         firstWaveformFrame = false
                         recognizer.waveformDrawn()
@@ -697,6 +811,8 @@ abstract class RecognizerView {
         override fun routedModelChanged(modelName: String?) {
             presentation = presentation.copy(modelName = modelName)
         }
+
+        override fun sharedWordsLoaded() = refreshSuggestions()
 
         override fun microphoneRouteChanged(state: MicrophoneRouteState) {
             microphoneState.value = state
@@ -801,6 +917,7 @@ abstract class RecognizerView {
         override fun partialResult(result: String): Boolean {
             val accepted = sendPartialResult(result)
             presentation = presentation.partial(result)
+            refreshSuggestions()
             return accepted
         }
 
@@ -918,6 +1035,10 @@ abstract class RecognizerView {
         presentation = presentation.end()
         dictationEditing = false
         lettersOpen = false
+        suggestionJob?.cancel()
+        savingJob?.cancel()
+        suggestions = null
+        savedWords.clear()
         detectedLanguage = null
         undelivered = null
         recognizer.reset()

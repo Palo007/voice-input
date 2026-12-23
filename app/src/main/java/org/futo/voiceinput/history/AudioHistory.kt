@@ -17,6 +17,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.futo.voiceinput.BuildConfig
+import org.futo.voiceinput.SharedDictionary
 import org.futo.voiceinput.TranscriptFinalizer
 import org.futo.voiceinput.diagnostics.AppDiagnostics
 import org.futo.voiceinput.diagnostics.DiagnosticEvent
@@ -113,7 +114,8 @@ suspend fun Context.retranscribeAudio(id: String, language: DictationLanguage? =
                     val finalized = TranscriptFinalizer.clean(this@retranscribeAudio, raw,
                         selection.runtimeId.toSpeechBackendType(), backend.detectedLanguage,
                         LanguageRouting.cleanupLanguage(routing, language),
-                        getSetting(PERSONAL_DICTIONARY), report)
+                        getSetting(PERSONAL_DICTIONARY), report,
+                        sharedWords = SharedDictionary.forDictation(this@retranscribeAudio))
                     // An empty result, even a deliberate one, must not replace the saved transcript.
                     check(finalized.text.isNotBlank()) {
                         "No speech was recognized. The audio is still saved."

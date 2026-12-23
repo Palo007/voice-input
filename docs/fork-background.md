@@ -58,6 +58,8 @@ See the [1.4.3 release notes](releases/v1.4.3.md) for verification and limitatio
 
 This fork preserves FUTO Voice Input's license and notices. See [LICENSE.md](../LICENSE.md), the [GitHub mirror](https://github.com/futo-org/voice-input), and the [original GitLab repository](https://gitlab.futo.org/keyboard/voiceinput). This fork is not affiliated with or endorsed by FUTO.
 
+The word lists behind the suggestions while dictating have their own terms: the Slovak one, from the [Slovak National Corpus](https://korpus.sk/frekvencne-zoznamy/), is CC BY-NC 4.0 and may not be used commercially; the English one, from AOSP LatinIME, is Apache 2.0. See [the notices](../app/src/main/assets/WORD-LISTS-NOTICES.txt).
+
 Model weights have their own terms, separate from the app:
 
 - Parakeet Redux: CC BY 4.0 weights by Moondream derived from NVIDIA Parakeet, with a pinned MIT parakeet.cpp runtime. See the [Redux comparison and attribution](parakeet-redux-comparison.md).

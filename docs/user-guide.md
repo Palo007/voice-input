@@ -68,7 +68,20 @@ Slovak and your selected model (for example Parakeet Ultra) for English.
    - **EN** uses your selected model. English cleanup runs if you turned it on.
 4. Tap SK or EN before you speak or while you speak. The model name under the
    waveform changes to the model that will be used. Your choice is remembered
-   for the next dictation.
+   for when the app cannot tell the language itself.
+
+**The button sets itself from your text.** When the voice keyboard opens, it
+looks at the last words before the cursor. If they are clearly Slovak or
+English, SK or EN is chosen. The nearest four words count first, so it follows
+you when you change language. Slovak typed without accents works too, but short
+text is then less certain. If the text is empty or unclear, your last tap is
+used. A tap on SK or EN always wins for the current dictation. The words are
+only looked at on the phone, and are not saved or logged. Private fields, such
+as passwords, are not checked. The popup used by other apps cannot see the text,
+so it uses your last tap.
+
+It only knows Slovak and English. Text in a similar language, such as Czech, may
+be taken for Slovak.
 
 Only one model is kept in memory. The first dictation after switching between
 SK and EN takes a few seconds longer because the other model has to load.
@@ -87,8 +100,8 @@ EN cannot be chosen.
 
 The app also tries to read the keyboard's language when dictation starts and
 sets the button from it when it finds Slovak or English. FUTO Keyboard does not
-share its current language with other apps, so with FUTO Keyboard the button
-normally keeps your last choice. To check what your keyboard shares, open
+share its current language with other apps, so with FUTO Keyboard the text before
+the cursor or your last choice decides. To check what your keyboard shares, open
 **Settings > Support > Diagnostics** after a dictation and read
 **Last keyboard language check**.
 
@@ -105,14 +118,26 @@ models (TDT V3, Orukeet, Ultra and the Slovak model):
   also continues at the new cursor if you move the cursor or edit the field.
 
 **Stop dictation when leaving the text field** is in **Recording options**.
-It applies to the keyboard only. When on, tapping anywhere outside the keyboard
-(an app's Send button, the text field itself, another app), switching apps or
-locking the screen stops dictation and keeps the live text already shown; there
-is no final transcription pass, so with a model without live text nothing is
-inserted. It then switches back to your previous keyboard, as a finished
-dictation does, so the next text field does not start dictation. A tap while a
-stopped recording is still being processed does not discard it when no text is
-shown yet; once text is shown, the tap keeps that text.
+It applies to the keyboard only. When on, tapping outside the text field, sending
+your message, going to another text field, switching apps or locking the screen
+stops dictation and keeps the live text already shown; there is no final
+transcription pass, so with a model without live text nothing is inserted. It
+then switches back to your previous keyboard, as a finished dictation does, so
+the next text field does not start dictation.
+
+Tapping inside the text does not stop dictation, so you can tap a word, correct
+it with the editing buttons and go on speaking. Wait until your last words are
+shown before you tap, because words that are not shown yet go in at the new
+place. After a tap or an edit, silence does not stop the recording for up to 20
+seconds, whether this setting is on or off.
+
+Android does not tell the keyboard where you tapped, so the app waits about a
+second for a sign from the text field, such as a moved cursor. Without one,
+dictation stops. Slow scrolling inside a long text can therefore stop it too, and
+while a word is selected a tap outside does not. A sent message is also
+recognized by the emptied text field, so emptying the whole field yourself stops
+dictation. After Stop, wait for the text before you send, because text that is
+not shown yet can be lost.
 Off by default.
 
 The [model guide](model-guide.md#live-text-at-pauses) describes both in detail,
@@ -152,6 +177,27 @@ brightness: follow system, light, dark, or black (AMOLED). Changes apply at once
 ## Personal dictionary and cleanup
 
 Use **Personal Dictionary** for predictable corrections, such as `heard phrase => preferred phrase`. Bulk paste and UTF-8 imports up to 1 MiB let you preview additions, skip duplicates, and fix invalid mappings. These are text corrections; they do not train Orukeet or supply it with recognition hints. The optional [Arabic transliteration example](examples/arabic-transliteration.txt) is an editable starting point, not enabled automatically.
+
+Turn on **Share words with FUTO Keyboard** on the same page to use Android's personal dictionary, the list FUTO Keyboard also reads and edits. A word added or deleted in one app changes in the other. Voice Input must be an enabled keyboard, because Android gives only enabled keyboards access. Dictation takes the capitals from shared words (`futo` becomes `FUTO`, `open ai` becomes `OpenAI`) but does not replace similar-sounding words; use a `heard => preferred` entry for those. Your own entries win over shared words. Shared words of one or two letters are ignored, and a name that is also a common word, such as `Will`, gets its capital everywhere; add the lowercase spelling to the shared list too to stop that.
+
+### Suggestions while you dictate
+
+With **Share words with FUTO Keyboard** and **Editing buttons while dictating** both on, the voice keyboard shows a row of words in place of the waveform and its message, once the first words are in the field. Tap a word to replace the last one; swipe the row sideways for more. Dictation goes on.
+
+The row belongs to the last word before the cursor. Tap inside a word, or select it, to get suggestions for that one; a few apps do not tell keyboards where the cursor is, and there only the last word can be replaced. The suggestions are, in this order:
+
+- words from the shared list that look like the last one to three words (`Sorbinek` or `zor binek` for `Zorbinek`);
+- common Slovak or English words that are spelled or sound alike, or start with what you typed on the letter keys, with accents added (`vyskusat` gives `vyskúšať`);
+- the same word with a capital or small first letter.
+
+The word lists are part of the app and work offline.
+
+### Save a word
+
+- **Any word:** select it in the text and choose **Add to dictionary** in the menu that appears, next to Copy and Paste; it may be behind the three dots. This also works outside dictation and with short names of several words. Some apps do not show entries of other apps in this menu.
+- **A word in none of the lists** is also the first one in the row, with a `+`. Tap it to save it. Tap again to undo, as long as you are in the same dictation.
+
+Both need Voice Input to be an enabled keyboard. A word is saved exactly as shown. If it only has a capital because it starts a sentence, change it to the small-letter version first, then save it; otherwise dictation writes it with a capital everywhere. Private fields show no suggestions. Warnings, such as recording ending soon, appear below the words.
 
 Enable **S1-mini by Superwhisper** under **Transcript Cleanup** for local English rewriting after Stop. It is off by default. Choose style, structure, context, and how long to keep the model warm. If cleanup times out or fails, the app keeps the raw transcript. Final dictionary corrections run after cleanup.
 

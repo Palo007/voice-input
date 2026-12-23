@@ -264,6 +264,7 @@ abstract class RecordingSession {
     /** Decodes pieces at pauses while recording (LIVE_TEXT_AT_PAUSES). Stop waits for it. */
     private var liveTextJob: Job? = null
     private var personalVocabulary = ""
+    @Volatile private var sharedWords = SharedWords.NONE
     private var backup: Pair<Long, AudioHistoryStore.Capture>? = null
     private var backupId: Pair<Long, String>? = null
     private class CaptureEvidence {
@@ -429,6 +430,20 @@ abstract class RecordingSession {
         true
     }
 
+    /** Null while the shared dictionary is off, unavailable or not read yet. */
+    internal val wordSuggestions: SharedWords? get() = sharedWords.takeIf { it !== SharedWords.NONE }
+
+    /** After a word was added or removed during this dictation. */
+    internal suspend fun reloadSharedWords() {
+        if (privateTarget) return
+        val generation = recognitionGeneration
+        val words = SharedDictionary.forDictation(context)
+        if (generation == recognitionGeneration) sharedWords = words
+    }
+
+    private fun correctWords(text: String): String =
+        PersonalVocabulary.apply(text, personalVocabulary, sharedWords)
+
     /** Sends the text after the frozen segments as live text. Main thread. */
     private fun deliverLiveText() {
         val (text, sent) = synchronized(this) {
@@ -439,7 +454,7 @@ abstract class RecordingSession {
         }
         diagnostics?.partial(text.length)
         // The editor may call freezeLiveText() from here when it finds that the user moved the cursor.
-        if (partialResult(PersonalVocabulary.apply(text, personalVocabulary))) {
+        if (partialResult(correctWords(text))) {
             synchronized(this) { shownText = sent }
         }
     }
@@ -476,6 +491,11 @@ abstract class RecordingSession {
         if (!hold && silenceStopHeld) silenceRestart = true
         silenceStopHeld = hold
     }
+
+    private val correctionPause = CorrectionPause()
+
+    /** The user moved the cursor or edited the field; correcting text takes longer than a pause in speech. */
+    fun pauseSilenceStopForCorrection() = correctionPause.start(SystemClock.elapsedRealtime())
 
     fun finishRecognizerIfRecording() {
         if (isRecording) {
@@ -533,6 +553,7 @@ abstract class RecordingSession {
         isVADPaused = false
         silenceStopHeld = false
         silenceRestart = false
+        correctionPause.clear()
         cancelCapture()
         stopAndReleaseRecorder()
         val recorderJobToJoin: Job?
@@ -792,7 +813,14 @@ abstract class RecordingSession {
         modelLifecycle.readiness(RecognitionModelSelection(runtimeId = LanguageRouting.SLOVAK_RUNTIME))?.isReady == true
     }.getOrDefault(false)
 
+    /** Whether [language] can be dictated without a download, before [create] has read the settings. */
+    suspend fun canDictate(language: DictationLanguage): Boolean =
+        if (language == DictationLanguage.Slovak) slovakModelInstalled()
+        else isInstalled(context.savedRecognitionModelSelection())
+
     protected open fun routedModelChanged(modelName: String?) {}
+
+    protected open fun sharedWordsLoaded() {}
 
     /** Live-text models replay audio from the start of a recording, so they cannot be swapped in mid-recording. */
     fun dictationLanguageSwitchableWhileRecording(): Boolean = DictationLanguage.values().all { language ->
@@ -1008,6 +1036,12 @@ abstract class RecordingSession {
             diagnostics?.end(DiagnosticEvent.SESSION_RESET)
             diagnosticSamplingJob?.cancel()
             personalVocabulary = if (liveBenchmarkSession != null || privateTarget) "" else context.getSetting(PERSONAL_DICTIONARY)
+            sharedWords = SharedWords.NONE
+            // Read next to the start: another app answers, and recording must not wait for it.
+            if (liveBenchmarkSession == null && !privateTarget) launch {
+                sharedWords = SharedDictionary.forDictation(context)
+                sharedWordsLoaded()
+            }
             val readiness = modelLifecycle.readiness(selection)
             selectedManagedModel = readiness?.model
             selectedModelName = modelCaption(readiness?.model, backendType)
@@ -1344,8 +1378,11 @@ abstract class RecordingSession {
                                 numConsecutiveNonSpeech = 0
                             }
 
+                            val correcting = correctionPause.holds(
+                                SystemClock.elapsedRealtime(), numConsecutiveNonSpeech, numConsecutiveSpeech)
+
                             // End if VAD hasn't detected speech in a while
-                            if(shouldUseVad && hasTalked && (numConsecutiveNonSpeech > endOfSpeechProfile.silenceFrames)) {
+                            if(shouldUseVad && hasTalked && !correcting && (numConsecutiveNonSpeech > endOfSpeechProfile.silenceFrames)) {
                                 stopReason = StopReason.Vad
                                 withContext(Dispatchers.Main){
                                     if(isRecording) {
@@ -1357,7 +1394,7 @@ abstract class RecordingSession {
 
                             val state = if (!canExpandSpace && floatSamples.remaining() < (AUDIO_SAMPLE_RATE * 5)) {
                                 MagnitudeState.ENDING_SOON_30S
-                            } else if(hasTalked && shouldUseVad && (numConsecutiveNonSpeech > 33)) {
+                            } else if(hasTalked && shouldUseVad && !correcting && (numConsecutiveNonSpeech > 33)) {
                                 MagnitudeState.ENDING_SOON_VAD
                             } else if(hasTalked) {
                                 MagnitudeState.TALKING
@@ -1590,7 +1627,7 @@ abstract class RecordingSession {
                     withContext(Dispatchers.Main) {
                         if (streamGeneration == recognitionGeneration) {
                             if (result.isNotBlank()) liveBenchmarkSession?.milestone("firstPartial")
-                            partialResult(PersonalVocabulary.apply(result, personalVocabulary))
+                            partialResult(correctWords(result))
                         }
                     }
                 }
@@ -1753,10 +1790,11 @@ abstract class RecordingSession {
             saveBackupTranscript(savedAudioId, rawText)
             // Cleanup would rewrite the whole utterance, but text before an edit is already final.
             // Delivery below drops the frozen segments.
-            if (dictationEditing || editedWhileDictating) return@run PersonalVocabulary.apply(rawText, personalVocabulary)
+            if (dictationEditing || editedWhileDictating) return@run correctWords(rawText)
             val finalized = try {
                 TranscriptFinalizer.clean(context, rawText, backendType,
                     runBackend.detectedLanguage, cleanupLanguage, personalVocabulary, report,
+                    sharedWords = sharedWords,
                     onCleaning = { withContext(Dispatchers.Main) { cleaning() } })
             } catch (error: CancellationException) {
                 throw error
@@ -1764,7 +1802,7 @@ abstract class RecordingSession {
                 if (error !is Exception && error !is OutOfMemoryError) throw error
                 // Text without cleanup is better than none.
                 report?.event(DiagnosticEvent.CLEANUP_FINISHED, mapOf(DiagnosticMetric.APPLIED to 0L), error = error)
-                FinalTranscript(PersonalVocabulary.apply(rawText, personalVocabulary), validEmpty = false)
+                FinalTranscript(correctWords(rawText), validEmpty = false)
             }
             validEmpty = finalized.validEmpty
             // Transcript-inclusive capture is history too; a private field keeps none.
@@ -1788,8 +1826,8 @@ abstract class RecordingSession {
                 runBackend.detectedLanguage?.let(::languageDetected)
                 // Read now: the user may still edit during cleanup, which freezes more segments.
                 val (deliverText, edited) = synchronized(this@RecordingSession) {
-                    (if (editedWhileDictating && decodedSegments.isNotEmpty()) PersonalVocabulary.apply(
-                        SwitchSegments.join(decodedSegments.drop(frozenSegments).map { it.text }), personalVocabulary)
+                    (if (editedWhileDictating && decodedSegments.isNotEmpty()) correctWords(
+                        SwitchSegments.join(decodedSegments.drop(frozenSegments).map { it.text }))
                     else text) to editedWhileDictating
                 }
                 // After an edit, an empty rest just ends the dictation.

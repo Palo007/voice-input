@@ -218,7 +218,7 @@
     <string name="stop_on_silence">Automatically stop on silence</string>
     <string name="stop_on_silence_info">If you speak with pauses, you may wish to disable the option below. You can also pause automatic stopping temporarily by tapping and holding.</string>
     <string name="stop_dictation_on_focus_loss">Stop dictation when leaving the text field</string>
-    <string name="stop_dictation_on_focus_loss_info">Keyboard only. Tapping anywhere outside the keyboard (a Send button, the text field, another app), switching apps or locking the screen stops dictation, keeps the live text already shown (no final pass) and switches back to your previous keyboard, so the next text field does not start dictation. A tap while a stopped recording is still being processed does not discard it when no text is shown yet.</string>
+    <string name="stop_dictation_on_focus_loss_info">Keyboard only. Tapping outside the text field, sending your message, going to another text field, switching apps or locking the screen stops dictation, keeps the live text already shown (no final pass) and switches back to your previous keyboard, so the next text field does not start dictation. Tapping a word in the same text to correct it keeps dictation running. A tap outside takes about a second to stop it. Emptying the whole field counts as sending. After Stop, wait for the text before you send.</string>
     <string name="end_of_speech_profile">End-of-speech timing</string>
     <string name="end_of_speech_fast">Fast — stops after about 1 second</string>
     <string name="end_of_speech_balanced">Balanced — stops after about 2 seconds</string>
@@ -292,6 +292,38 @@
     <string name="dictionary_invalid_utf8">This file is not valid UTF-8 text. Save it as a UTF-8 .txt file and try again.</string>
     <string name="dictionary_too_large">The dictionary import is too large. Use at most 1 MiB of text.</string>
     <string name="dictionary_import_failed">Could not read this file. Choose an accessible plain-text .txt file and try again.</string>
+    <string name="shared_dictionary_title">Share words with FUTO Keyboard</string>
+    <string name="shared_dictionary_subtitle">Uses Android\'s personal dictionary, the list FUTO Keyboard also uses. Dictation takes the capitals from these words. With Editing buttons while dictating on, the voice keyboard suggests them and common Slovak and English words above the buttons. Other enabled keyboards can read them too.</string>
+    <string name="shared_dictionary_enable_keyboard">Android only lets enabled keyboards use this list. Turn on Voice Input in the keyboard settings, then come back.</string>
+    <string name="shared_dictionary_open_keyboards">Open keyboard settings</string>
+    <string name="shared_dictionary_field">Find or add a shared word</string>
+    <string name="shared_dictionary_add">Add shared word</string>
+    <string name="shared_dictionary_copy_own">Copy my entries to the shared list</string>
+    <plurals name="shared_dictionary_copied">
+        <item quantity="one">%d word copied. Corrections with =&gt; stay only here.</item>
+        <item quantity="other">%d words copied. Corrections with =&gt; stay only here.</item>
+    </plurals>
+    <plurals name="shared_dictionary_count">
+        <item quantity="one">%d shared word</item>
+        <item quantity="other">%d shared words</item>
+    </plurals>
+    <string name="shared_dictionary_more">Showing the first %d. Type above to find others.</string>
+    <string name="shared_dictionary_delete">Delete “%s”</string>
+    <string name="shared_dictionary_delete_message">This also removes it from FUTO Keyboard and other keyboards that use this list.</string>
+    <string name="shared_dictionary_delete_confirm">Delete</string>
+    <string name="suggestion_hint">Tap + to save, others to replace</string>
+    <string name="suggestion_replace_hint">Tap to replace “%s”</string>
+    <string name="suggestion_saved">Saved. Tap again to undo</string>
+    <string name="suggestion_saved_capital">Saved with the capital. Tap to undo</string>
+    <string name="suggestion_failed">Could not change the shared dictionary</string>
+    <string name="suggestion_save_description">Save %s to the shared dictionary</string>
+    <string name="suggestion_undo_description">Remove %s from the shared dictionary again</string>
+    <string name="add_word">Add to dictionary</string>
+    <string name="add_word_added">“%s” added to the shared dictionary</string>
+    <string name="add_word_known">“%s” is already in the shared dictionary</string>
+    <string name="add_word_select">Select one word or a short name</string>
+    <string name="suggestion_replace_description">Replace %1$s with %2$s</string>
+    <string name="shared_dictionary_failed">Could not use the shared dictionary. Reopen this page to try again.</string>
     <string name="manual_language_selection_toggle_subtitle">Avoids model switching delay if you have multiple languages enabled</string>
     <string name="unpaid_futo_voice_input">Unpaid FUTO Voice Input Moonshine</string>
     <string name="pay_for_futo_voice_input">Pay for FUTO Voice Input Moonshine</string>
@@ -320,7 +352,7 @@
     <string name="dictation_language_sk_description">Slovak. Uses the Slovak model.</string>
     <string name="dictation_language_en_description">English. Uses your selected model.</string>
     <string name="route_by_language_title">Pick the model by language</string>
-    <string name="route_by_language_description">Shows an SK | EN button on the dictation screen. SK uses Parakeet TDT V3 Slovak; EN uses your selected model. Only one model is kept in memory, so the first dictation after switching between SK and EN takes a few seconds longer while the other model loads. Your selected model does not change.</string>
+    <string name="route_by_language_description">Shows an SK | EN button on the dictation screen. SK uses Parakeet TDT V3 Slovak; EN uses your selected model. The voice keyboard sets the button from the last words before the cursor when they are clearly Slovak or English. Only one model is kept in memory, so the first dictation after switching between SK and EN takes a few seconds longer while the other model loads. Your selected model does not change.</string>
     <string name="live_text_at_pauses_title">Live text at pauses</string>
     <string name="live_text_at_pauses_description">For Parakeet TDT V3, Orukeet, Parakeet Ultra and the Slovak model. While you speak, each part that ends with a short pause is transcribed and shown, so after Stop only the last part is left. Uses more battery while recording. Each part is transcribed on its own, so words across a pause may come out slightly differently than with this off.</string>
     <string name="retranscribe_whole_recording_title">Retranscribe the whole recording at the end</string>
