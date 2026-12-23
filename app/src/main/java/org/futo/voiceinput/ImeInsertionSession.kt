@@ -42,10 +42,17 @@ internal class InsertionFormatting(
     val key: ImeEditorKey
 )
 
+/**
+ * What happens when the app empties the field during dictation, as sending a message does.
+ * [stop] ends the dictation and returns whether it did; it may run inside a delivery.
+ */
+internal class SentField(val enabled: () -> Boolean = { false }, val stop: () -> Boolean = { false })
+
 /** Owns dictation across Android input callbacks, including view-only recreation. */
 internal class ImeInputSessionLifecycle(
     /** See [ImeInsertionSession.freezeLiveText]. */
     private val freezeLiveText: () -> Boolean = { false },
+    private val sentField: SentField = SentField(),
     private val resetRecognizer: () -> Unit
 ) {
     var insertion: ImeInsertionSession? = null
@@ -63,12 +70,16 @@ internal class ImeInputSessionLifecycle(
         editorKey = key
     }
 
+    /** See [ImeInsertionSession.isElsewhere]. Ask before [startInput], which may end the session. */
+    fun isElsewhere(key: ImeEditorKey, editor: InsertionEditor?, settled: Boolean): Boolean =
+        insertion?.isElsewhere(editor, otherKey = editorKey != key, settled) == true
+
     fun startView(connection: Any?, editor: InsertionEditor?, automaticSpacing: Boolean,
         formatting: InsertionFormatting? = null): Boolean {
         if (this.connection !== connection && insertion?.rebind(editor) != true) cancel()
         this.connection = connection
         if (!needsInitialization) return false
-        insertion = editor?.let { ImeInsertionSession(it, automaticSpacing, formatting, freezeLiveText) }
+        insertion = editor?.let { ImeInsertionSession(it, automaticSpacing, formatting, freezeLiveText, sentField) }
         needsInitialization = false
         return true
     }
@@ -101,7 +112,8 @@ internal class ImeInsertionSession(
      * speech. True when the recognizer supports that for this dictation; dictation then goes on at
      * the cursor after the user moves it or edits the field. Main thread.
      */
-    private val freezeLiveText: () -> Boolean = { false }
+    private val freezeLiveText: () -> Boolean = { false },
+    private val sentField: SentField = SentField()
 ) {
     private var active = true
     private var started = false
@@ -113,6 +125,15 @@ internal class ImeInsertionSession(
      */
     private var liveRaw: String? = null
     private var pronounI = true
+    /** The whole text of the field when last known, to notice that it was sent or left. Never log it. */
+    private var fieldText: String? = null
+
+    init {
+        editor.snapshot()?.let(::remember)
+    }
+
+    /** Live text is in the field and may still change. */
+    val isComposing: Boolean get() = composingText != null
 
     /** Live text of this dictation has reached the field. */
     var holdsText = false
@@ -132,16 +153,63 @@ internal class ImeInsertionSession(
     }
 
     /**
-     * Continues on [newEditor], a new connection to the same field. Only live text that is still in
-     * place with the cursor behind it proves that it is the same field; otherwise returns false.
+     * Continues on [newEditor], a new connection to the same field. Live text that is still in place
+     * with the cursor behind it proves that it is the same field, or else mostly the same text (some
+     * apps restart input when the user taps or edits). Otherwise returns false.
      */
     fun rebind(newEditor: InsertionEditor?): Boolean {
-        val length = composingText?.length ?: return false
-        if (!active || newEditor?.snapshot()?.let(::ownsComposition) != true) return false
+        if (!active) return false
+        val snapshot = newEditor?.snapshot() ?: return false
+        val length = composingText?.length
         // The app ended the composition together with the old connection.
-        if (!newEditor.composeRange(composingStart, composingStart + length)) return false
+        if (length == null || !ownsComposition(snapshot) ||
+            !newEditor.composeRange(composingStart, composingStart + length)) {
+            val known = fieldText?.takeUnless(::isBlankField) ?: return false
+            if (snapshot.offset != 0 || sharedLength(known, snapshot.text) * 2 < maxOf(known.length, snapshot.text.length)) return false
+            if (length != null) {
+                if (!newEditor.finishComposition() || !freezeLiveText()) return false
+                composingText = null
+                liveRaw = null
+                formatting?.memory?.forget()
+            }
+        }
         editor = newEditor
+        remember(snapshot)
         return true
+    }
+
+    /** Only a complete read counts: a failed one looks empty too. */
+    private fun remember(snapshot: InsertionSnapshot) {
+        if (snapshot.offset == 0) fieldText = snapshot.text
+    }
+
+    /** The app emptied the field, which held text before. */
+    private fun isCleared(snapshot: InsertionSnapshot): Boolean =
+        sentField.enabled() && fieldText?.let(::isBlankField) == false && snapshot.offset == 0 && isBlankField(snapshot.text)
+
+    /**
+     * After the app restarted input: [newEditor] is a field that was cleared, or another one. Only
+     * with [SentField.enabled]. Apps restart input for the same field too, after an edit of their
+     * own and often right after focus: [settled] is false that early. [otherKey]: the kind of field changed.
+     */
+    fun isElsewhere(newEditor: InsertionEditor?, otherKey: Boolean, settled: Boolean): Boolean {
+        if (!active || !sentField.enabled()) return false
+        val snapshot = newEditor?.snapshot()
+        val known = fieldText
+        if (snapshot == null || snapshot.offset != 0 || known == null) return settled && otherKey
+        if (isCleared(snapshot)) return true
+        if (isBlankField(known)) return settled && (otherKey || !isBlankField(snapshot.text))
+        // A word cut, pasted or corrected by the app leaves most of the text as it was.
+        return (settled || holdsText) &&
+            sharedLength(known, snapshot.text) * 2 < minOf(known.length, snapshot.text.length)
+    }
+
+    fun edit(edit: DictationEdit, committed: () -> Unit): Boolean {
+        val applied = applyEdit(edit, committed)
+        // Our own buttons may empty the field; that is not a sent message.
+        fieldText = null
+        editor.snapshot()?.let(::remember)
+        return applied
     }
 
     /**
@@ -151,7 +219,7 @@ internal class ImeInsertionSession(
      * Without ownership (the user moved the cursor or edited the field) the edit still applies at
      * the cursor, and dictation goes on from there.
      */
-    fun edit(edit: DictationEdit, committed: () -> Unit): Boolean {
+    private fun applyEdit(edit: DictationEdit, committed: () -> Unit): Boolean {
         // Also clears a stale composing span from an earlier IME, which some editors skip when deleting.
         if (!editor.finishComposition()) return false
         started = true
@@ -199,6 +267,13 @@ internal class ImeInsertionSession(
 
     fun selectionChanged(start: Int, end: Int, candidatesStart: Int, candidatesEnd: Int) {
         if (!active) return
+        // An emptied field puts the cursor at its start, or behind an invisible character left there.
+        // Without live text to look after, the report may also follow an edit by the user.
+        if (sentField.enabled() && (composingText == null || maxOf(start, end) <= CLEARED_CURSOR)) {
+            editor.snapshot()?.let {
+                if (!isCleared(it)) remember(it) else if (sentField.stop()) return
+            }
+        }
         val length = composingText?.length ?: return
         val composingEnd = composingStart + length
         if (start == end && end == composingEnd) {
@@ -257,6 +332,16 @@ internal class ImeInsertionSession(
         // Later live text would repeat what is already committed.
         if (composing && live != null && composingText == null) return false
         val snapshot = editor.snapshot() ?: return false
+        if (isCleared(snapshot)) {
+            if (composing) {
+                if (sentField.stop()) return false
+            } else if (holdsText) {
+                // The text it belongs to was sent; the rest must not start the next message.
+                active = false
+                composingText = null
+                return true
+            }
+        }
         val previous = composingText
         // A blank interim hypothesis must not erase the user's selection or the last partial.
         if (composing && text.isBlank()) return true
@@ -318,6 +403,7 @@ internal class ImeInsertionSession(
             composingText = spaced
             liveRaw = text
             holdsText = true
+            if (snapshot.offset == 0) fieldText = snapshot.text.replaceRange(start, to, spaced)
         } else {
             active = false
             composingText = null
@@ -364,5 +450,16 @@ internal class ImeInsertionSession(
         /** Punctuation a word follows with a space, and the variation selector that ends many emoji. */
         val SPACED_MARKS = ".,!?;:%\u2030\u2026\uFE0F".map { it.code }.toSet()
         val SKIN_TONES = 0x1F3FB..0x1F3FF
+        const val CLEARED_CURSOR = 2
+
+        /** Some editors keep a line break or a zero-width character in an empty field. */
+        fun isBlankField(text: String) =
+            text.all { it.isWhitespace() || Character.getType(it) == Character.FORMAT.toInt() }
+
+        /** How much of both texts is the same, counted from their start and from their end. */
+        fun sharedLength(a: String, b: String): Int {
+            val prefix = a.commonPrefixWith(b).length
+            return prefix + a.substring(prefix).commonSuffixWith(b.substring(prefix)).length
+        }
     }
 }

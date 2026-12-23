@@ -118,14 +118,26 @@ models (TDT V3, Orukeet, Ultra and the Slovak model):
   also continues at the new cursor if you move the cursor or edit the field.
 
 **Stop dictation when leaving the text field** is in **Recording options**.
-It applies to the keyboard only. When on, tapping anywhere outside the keyboard
-(an app's Send button, the text field itself, another app), switching apps or
-locking the screen stops dictation and keeps the live text already shown; there
-is no final transcription pass, so with a model without live text nothing is
-inserted. It then switches back to your previous keyboard, as a finished
-dictation does, so the next text field does not start dictation. A tap while a
-stopped recording is still being processed does not discard it when no text is
-shown yet; once text is shown, the tap keeps that text.
+It applies to the keyboard only. When on, sending your message, going to another
+text field, switching apps or locking the screen stops dictation and keeps the
+live text already shown; there is no final transcription pass, so with a model
+without live text nothing is inserted. It then switches back to your previous
+keyboard, as a finished dictation does, so the next text field does not start
+dictation.
+
+Tapping inside the text does not stop dictation, so you can tap a word, correct
+it with the editing buttons and go on speaking. Wait until your last words are
+shown before you tap, because words that are not shown yet go in at the new
+place. After a tap or an edit, silence does not stop the recording for up to 20
+seconds, whether this setting is on or off.
+
+Android does not tell the keyboard what you tapped, so the app recognizes a sent
+message by the emptied text field. Emptying the whole field yourself, for example
+with an app's X button, therefore stops dictation too. Dictation goes on when an
+app does not empty the field or does not let keyboards read it, and it can start
+again in the next field when you go from one empty field to another on the same
+page; press Stop there. After Stop, wait for the text before you send, because
+text that is not shown yet can be lost.
 Off by default.
 
 The [model guide](model-guide.md#live-text-at-pauses) describes both in detail,

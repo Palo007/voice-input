@@ -492,6 +492,11 @@ abstract class RecordingSession {
         silenceStopHeld = hold
     }
 
+    private val correctionPause = CorrectionPause()
+
+    /** The user moved the cursor or edited the field; correcting text takes longer than a pause in speech. */
+    fun pauseSilenceStopForCorrection() = correctionPause.start(SystemClock.elapsedRealtime())
+
     fun finishRecognizerIfRecording() {
         if (isRecording) {
             finishRecognizer()
@@ -548,6 +553,7 @@ abstract class RecordingSession {
         isVADPaused = false
         silenceStopHeld = false
         silenceRestart = false
+        correctionPause.clear()
         cancelCapture()
         stopAndReleaseRecorder()
         val recorderJobToJoin: Job?
@@ -1372,8 +1378,11 @@ abstract class RecordingSession {
                                 numConsecutiveNonSpeech = 0
                             }
 
+                            val correcting = correctionPause.holds(
+                                SystemClock.elapsedRealtime(), numConsecutiveNonSpeech, numConsecutiveSpeech)
+
                             // End if VAD hasn't detected speech in a while
-                            if(shouldUseVad && hasTalked && (numConsecutiveNonSpeech > endOfSpeechProfile.silenceFrames)) {
+                            if(shouldUseVad && hasTalked && !correcting && (numConsecutiveNonSpeech > endOfSpeechProfile.silenceFrames)) {
                                 stopReason = StopReason.Vad
                                 withContext(Dispatchers.Main){
                                     if(isRecording) {
@@ -1385,7 +1394,7 @@ abstract class RecordingSession {
 
                             val state = if (!canExpandSpace && floatSamples.remaining() < (AUDIO_SAMPLE_RATE * 5)) {
                                 MagnitudeState.ENDING_SOON_30S
-                            } else if(hasTalked && shouldUseVad && (numConsecutiveNonSpeech > 33)) {
+                            } else if(hasTalked && shouldUseVad && !correcting && (numConsecutiveNonSpeech > 33)) {
                                 MagnitudeState.ENDING_SOON_VAD
                             } else if(hasTalked) {
                                 MagnitudeState.TALKING
