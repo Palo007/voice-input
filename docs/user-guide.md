@@ -107,8 +107,9 @@ the cursor or your last choice decides. To check what your keyboard shares, open
 
 ## Keyboard dictation screen
 
-These options are in **Model Options** and work with the offline Parakeet
-models (TDT V3, Orukeet, Ultra and the Slovak model):
+These options are in **Model Options**. Both work with the offline Parakeet
+models (TDT V3, Orukeet, Ultra and the Slovak model). TinyASR always shows live
+text, so it needs only the second one:
 
 - **Live text at pauses** shows text at each pause while you speak. If
   everything is already shown when you press Stop, the keyboard closes at once.

@@ -172,7 +172,25 @@ Rounds: one review, one compile, one build, one device test per phase.
 - 2027-01-01, CET: phases 1 and 2 written, reviewed once (4 findings, all fixed) and built (dev release). Unit tests pass
   except `ComparisonResultsTest` (needs Java 21, known on this phone). The packaged library was run on the phone outside the
   app: live, whole recording, missing file, close while recording. Lint and the debug instrumentation tests were not run.
+- 2027-01-01, CET: editing buttons and the letter keyboard work with TinyASR (`StreamedLiveText`).
+  TinyASR always sends the whole text and may still change it, so the text after an edit is found by comparing words.
 - Next: the user's device checklist (section 5), then phase 3.
+
+### Where new text starts after an edit (2027-01-01, phone, live with `low_cpu`)
+
+Every state of the live text in 48 short clips and 6 recordings of 70 to 108 s (half Slovak, half English) was taken as the
+moment of an edit, 1386 moments, and the final text was cut after it. "Wrong" means that a word was repeated or lost
+compared with the best possible cut.
+
+| Rule | Wrong cuts, final text |
+|---|---|
+| Word times from the library (short clips only) | 44 to 59 % |
+| Last 6 words and their times | 0.5 % |
+| **Last 6 words, near the same word count** | 1.4 % (Slovak 0.3 %, English 2.6 %) |
+
+- The rule without times needs no change in the native library. Times move by up to a second when the library recognizes a
+  sentence again with more audio, so alone they are useless.
+- The full stop at the end of live text was wrong in 788 of 1036 states, so it is hidden, as for Parakeet.
 
 ### Phase 0 results (2027-01-01, user's phone 2511FPC34G): GO
 

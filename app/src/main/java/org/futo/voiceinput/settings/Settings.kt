@@ -184,7 +184,7 @@ val LIVE_TEXT_AT_PAUSES = SettingsKey(booleanPreferencesKey("live_text_at_pauses
 val RETRANSCRIBE_WHOLE_RECORDING = SettingsKey(booleanPreferencesKey("retranscribe_whole_recording"), false)
 /**
  * Delete character, delete word, "?" and space buttons on the IME dictation screen, for offline
- * Parakeet models with LIVE_TEXT_AT_PAUSES. An edit makes the live text so far permanent, and
+ * Parakeet models with LIVE_TEXT_AT_PAUSES and for TinyASR. An edit makes the live text so far permanent, and
  * transcript cleanup is skipped for these dictations. Off by default.
  */
 val EDIT_BUTTONS_WHILE_DICTATING = SettingsKey(booleanPreferencesKey("edit_buttons_while_dictating"), false)

@@ -158,15 +158,16 @@ cadence, keyboard behavior, sustained heat and battery use require that check.
 
 ## Editing buttons while dictating
 
-Model Options has an **Editing buttons while dictating** setting, off by default. It needs **Live text at pauses** and one of the offline Parakeet models: TDT V3, Orukeet, Ultra or the Slovak model. With SK | EN routing, both routed models must be among them. The keyboard dictation screen then shows two equal columns of buttons, a tall delete-word button and a slim, tall ABC button: "Aa→a" over space, delete one character over ".", then delete one word, then ABC at the right edge. The SK | EN switch moves to a column on the left. They work while recording and while the final text is being decoded. Holding delete or space repeats it.
+Model Options has an **Editing buttons while dictating** setting, off by default. It works with TinyASR, which needs no other setting, and with the offline Parakeet models (TDT V3, Orukeet, Ultra or the Slovak model) when **Live text at pauses** is on. With SK | EN routing, both routed models must be among them. The keyboard dictation screen then shows two equal columns of buttons, a tall delete-word button and a slim, tall ABC button: "Aa→a" over space, delete one character over ".", then delete one word, then ABC at the right edge. The SK | EN switch moves to a column on the left. They work while recording and while the final text is being decoded. Holding delete or space repeats it.
 
-- A tap makes the text recognized so far permanent, then edits the text before the cursor. Later speech is added after it. The audio of permanent text is not transcribed again, so that text is never sent again or duplicated.
+- A tap makes the text recognized so far permanent, then edits the text before the cursor. Later speech is added after it. With Parakeet the audio of permanent text is not transcribed again, so that text is never sent again or duplicated.
+- TinyASR keeps listening without a break and always reports the whole text, so the app compares words to find where the new text starts. If you edit in the middle of speaking, while the last word is still changing, about one edit in 70 repeated or lost a word in our test. It is safest to pause briefly before you edit.
 - Delete one character removes one visible character, including emoji with skin tones, ZWJ sequences and flags. Delete one word removes the word with its punctuation and the spaces before it. A line break directly before the cursor is removed on its own.
 - "Aa→a" makes the nearest capitalized word before the cursor start with a small letter, at any distance. Each tap moves one word further back. It skips all-caps and mixed words such as "USA" or "iPhone", and "I". An apostrophe or hyphen keeps a word together, so names like "O'Brien" or "Jean-Luc" are skipped whole, while "Don't" becomes "don't". It changes only that letter, not a period before it.
 - "." replaces spaces before the cursor and one trailing "." or ",", so `That is all,` becomes `That is all.` and a period is never doubled.
 - Transcript cleanup is off for these dictations, because it would rewrite text that is already permanent. Personal vocabulary still applies.
 - ABC opens a QWERTY letter keyboard while dictation keeps running. Letters are typed at the cursor like the other buttons, so the live text is kept and later speech goes in after them. Shift makes the next letter capital; a second tap locks capitals. Long-press a letter for its Slovak and Czech accented forms, then slide and release to pick one. Long-pressing a top-row key offers its digit first (q is 1 through p is 0). The bottom row has a wide space, delete character, cursor arrows that move one character and a period; delete word sits at the right end of the A–L row, and a tall key on the right goes back to the dictation buttons. While the letter keys are open, silence does not stop the recording and tapping the screen does not stop it either; the Stop button still does.
-- The buttons are hidden for streaming models such as Nemotron, whose earlier words can still change. They are also hidden when another app opens the voice input screen directly, because there is no text field to edit.
+- The buttons are hidden for the other streaming models, such as Nemotron and ASR4ALL. They are also hidden when another app opens the voice input screen directly, because there is no text field to edit.
 
 ## Live text at pauses
 
@@ -193,7 +194,9 @@ names from 22 to 28 of 36 in Slovak and from 71 to 77 of 81 in English. The list
 phone, is never logged, and is empty in password and private fields.
 
 Each model understands one language. With both downloaded, the **SK | EN** button can switch
-between them before a recording, not during one.
+between them before a recording, not during one. The
+[editing buttons](#editing-buttons-while-dictating) work with both. While you speak, the full stop
+at the very end of the live text is hidden, because it often comes only from a pause. If you edit there, type it with the "." button.
 
 ### Whistle experimental option
 

@@ -323,7 +323,8 @@ internal class ImeInsertionSession(
     private fun finishAfterMove(live: String, text: String, language: String?): Boolean {
         if (composingText != null) userMoved()
         val result = text.trim()
-        val rest = result.removePrefix(live.trim())
+        // Live text is sent without the full stop at its end.
+        val rest = result.removePrefix(live.trim()).removePrefix(".")
         val continues = active && result.startsWith(live.trim()) && (rest.isEmpty() || rest[0].isWhitespace()) &&
             formatting?.field?.kind in setOf(null, FieldKind.Text, FieldKind.Email, FieldKind.Url)
         liveRaw = null

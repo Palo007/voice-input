@@ -80,6 +80,7 @@ import org.futo.voiceinput.recognition.RecognitionModelSelection
 import org.futo.voiceinput.recognition.ContextPhrases
 import org.futo.voiceinput.recognition.DictationLanguage
 import org.futo.voiceinput.recognition.LanguageRouting
+import org.futo.voiceinput.recognition.StreamedLiveText
 import org.futo.voiceinput.recognition.SwitchSegments
 import org.futo.voiceinput.recognition.PauseChunker
 import org.futo.voiceinput.recognition.decodeLiveTextGroup
@@ -330,6 +331,12 @@ abstract class RecordingSession {
      * text after an edit contain only newer segments. Guarded by this.
      */
     private var frozenSegments = 0
+    /**
+     * The same for a model in [StreamedLiveText.EDITABLE_RUNTIMES], which always sends its whole text: that
+     * text when the editor last accepted live text, and when the user last made it permanent. Guarded by this.
+     */
+    private var shownStream: String? = null
+    private var permanentStream = ""
     private var editedWhileDictating = false
     /** Editing buttons are shown for this dictation; transcript cleanup is then skipped. Written in create(). */
     @Volatile private var dictationEditing = false
@@ -351,6 +358,8 @@ abstract class RecordingSession {
         openGroup = null
         shownText = null
         frozenSegments = 0
+        shownStream = null
+        permanentStream = ""
     }
 
     @Synchronized
@@ -416,12 +425,13 @@ abstract class RecordingSession {
 
     /**
      * Once the host has committed the live text, before it applies an edit: the text shown so far
-     * becomes permanent and its audio is not decoded again. Call on the main thread. False when
-     * live text of this dictation cannot be made permanent (none from pauses, no editing).
+     * becomes permanent and is not sent again. Call on the main thread. False when live text of
+     * this dictation cannot be made permanent (none shown yet or an unsuitable model, no editing).
      */
     fun freezeLiveText(): Boolean = synchronized(this) {
         val shown = shownText
-        if (!dictationEditing && shown == null) return false
+        val stream = shownStream
+        if (!dictationEditing && shown == null && stream == null) return false
         if (shown != null) {
             // Text decoded since then is not in the field; its audio is decoded again.
             decodedSegments = shown.segments
@@ -429,6 +439,10 @@ abstract class RecordingSession {
             openGroup = null
             shownText = null
             frozenSegments = shown.segments.size
+        }
+        if (stream != null) {
+            permanentStream = stream
+            shownStream = null
         }
         editedWhileDictating = true
         true
@@ -473,6 +487,16 @@ abstract class RecordingSession {
         // The editor may call freezeLiveText() from here when it finds that the user moved the cursor.
         if (partialResult(correctWords(text))) {
             synchronized(this) { shownText = sent }
+        }
+    }
+
+    /** Sends what a streaming model added after the permanent text as live text. Main thread. */
+    private fun deliverStreamedText(text: String) {
+        val new = SwitchSegments.withoutLastPeriod(
+            StreamedLiveText.after(synchronized(this) { permanentStream }, text))
+        // The editor may call freezeLiveText() from here; it ignores blank text, which replaces nothing.
+        if (partialResult(correctWords(new)) && new.isNotBlank()) {
+            synchronized(this) { shownStream = text }
         }
     }
     protected abstract fun decodingStatus(status: RunState)
@@ -1053,13 +1077,12 @@ abstract class RecordingSession {
                 DictationLanguage.values().mapNotNull { routedSelection(it) }.distinct()
                     .filter { isInstalled(it) }.map { it.runtimeId }.toSet()
             } else null
-            // Editing needs live text that can be made permanent: offline Parakeet with live text at pauses,
-            // for every model the SK | EN button may route to.
+            // Editing needs live text that can be made permanent, for every model the SK | EN button may route to.
             val runtimes = if (routingAvailable) DictationLanguage.values().mapNotNull { routedSelection(it)?.runtimeId }
                 else listOf(base.runtimeId)
             dictationEditing = dictationEditingHost && liveBenchmarkSession == null &&
-                context.getSetting(EDIT_BUTTONS_WHILE_DICTATING) && context.getSetting(LIVE_TEXT_AT_PAUSES) &&
-                runtimes.isNotEmpty() && runtimes.all { it in PauseChunker.OFFLINE_PARAKEET_RUNTIMES }
+                context.getSetting(EDIT_BUTTONS_WHILE_DICTATING) &&
+                StreamedLiveText.canEdit(runtimes, context.getSetting(LIVE_TEXT_AT_PAUSES))
             dictationEditingChanged(dictationEditing)
             // The model checks below use the language chosen so far; a tap meanwhile is committed after them.
             val selection = if (liveBenchmarkSession != null) base else routedSelection(dictationLanguage) ?: base
@@ -1651,6 +1674,7 @@ abstract class RecordingSession {
     private fun startStreaming(backend: StreamingSpeechBackend) {
         val report = diagnostics
         val streamGeneration = recognitionGeneration
+        val editable = sessionSelection?.runtimeId in StreamedLiveText.EDITABLE_RUNTIMES
         streamingAudio.start(
             backend = backend,
             onPartial = { result ->
@@ -1659,7 +1683,7 @@ abstract class RecordingSession {
                     withContext(Dispatchers.Main) {
                         if (streamGeneration == recognitionGeneration) {
                             if (result.isNotBlank()) liveBenchmarkSession?.milestone("firstPartial")
-                            partialResult(correctWords(result))
+                            if (editable) deliverStreamedText(result) else partialResult(correctWords(result))
                         }
                     }
                 }
@@ -1856,11 +1880,15 @@ abstract class RecordingSession {
             withContext(Dispatchers.Main) {
                 if (runGeneration != recognitionGeneration) return@withContext
                 runBackend.detectedLanguage?.let(::languageDetected)
-                // Read now: the user may still edit during cleanup, which freezes more segments.
+                // Read now: the user may still edit during cleanup, which makes more text permanent.
                 val (deliverText, edited) = synchronized(this@RecordingSession) {
-                    (if (editedWhileDictating && decodedSegments.isNotEmpty()) correctWords(
-                        SwitchSegments.join(decodedSegments.drop(frozenSegments).map { it.text }))
-                    else text) to editedWhileDictating
+                    when {
+                        !editedWhileDictating -> text
+                        decodedSegments.isNotEmpty() ->
+                            correctWords(SwitchSegments.join(decodedSegments.drop(frozenSegments).map { it.text }))
+                        permanentStream.isNotEmpty() -> correctWords(StreamedLiveText.after(permanentStream, rawText))
+                        else -> text
+                    } to editedWhileDictating
                 }
                 // After an edit, an empty rest just ends the dictation.
                 if (deliverText.isBlank() && !validEmpty && !edited) {
