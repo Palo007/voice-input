@@ -196,6 +196,7 @@ Rounds: one review, one compile, one build, one device test per phase.
   the final text, and live text is saved to the audio history when a dictation ends without Stop. One review (Opus): the
   two medium findings (lost words, a cursor move noticed late) were fixed. The packaged library was run on the phone
   outside the app: live text kept, second pass used, closed while recording. Not done: device instrumentation tests.
+- 2027-01-01, CET: the user tried it while dictating and it works. Released as 1.11.0.
 
 ### Names from nearby text (2027-01-01, phone, whole recordings, score 1.3)
 
