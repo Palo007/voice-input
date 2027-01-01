@@ -140,6 +140,14 @@ fun CreditsScreen(openDependencies: () -> Unit = {}, navController: NavHostContr
         )
 
         CreditItem(
+            name = "TinyASR",
+            thanksFor = "Optional Slovak and English recognition; notices in TINYASR-NOTICES.txt",
+            link = "https://github.com/dkaraush/tinyasr",
+            license = "Apache 2.0; Silero VAD MIT",
+            copyright = "Telegram and the TinyASR authors; Silero Team"
+        )
+
+        CreditItem(
             name = "Slovak National Corpus",
             thanksFor = "Slovak word list for suggestions, for non-commercial use; notices in WORD-LISTS-NOTICES.txt",
             link = "https://korpus.sk/frekvencne-zoznamy/",

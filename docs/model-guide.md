@@ -48,6 +48,7 @@ for pinned sources, timings and test limits.
 | Everyday dictation in a supported European language | Orukeet | Parakeet TDT V3 |
 | Live English text with a lighter model | ASR4ALL Small | Nemotron English |
 | Live English text with built-in formatting | ASR4ALL Small | ASR4ALL Medium or Large if your phone handles them well |
+| Live Slovak text, or a very small live model | TinyASR Slovak or TinyASR English | Parakeet TDT V3 Slovak for final-only Slovak; ASR4ALL for live English |
 | A very small multilingual download | Whistle, experimental | Check first-run speed on your phone; it reloads each recording |
 | Live multilingual text | Nemotron 3.5 Multilingual | Orukeet if final-only text is acceptable |
 | Arabic dictation | Cohere Transcribe with Arabic selected | Whisper multilingual |
@@ -66,6 +67,7 @@ These are the options exposed by this app, not every capability of the upstream 
 | **ASR4ALL Small** | English | Live | Smallest ASR4ALL option, with built-in PCEC punctuation, capitalization and small corrections. S1-mini is skipped. | [FUTO Small](https://huggingface.co/futo-org/asr4all-s) |
 | **ASR4ALL Medium · included default** | English | Live | Included in this branch for immediate English dictation, with built-in punctuation and capitalization. Uses more storage and processing than Small. | [FUTO Medium](https://huggingface.co/futo-org/asr4all-m) |
 | **ASR4ALL Large** | English | Live | Largest ASR4ALL option with PCEC; compare accuracy gains against the extra resource use. | [FUTO Large](https://huggingface.co/futo-org/asr4all-l) |
+| **TinyASR Slovak** / **TinyASR English** | Slovak / English, one per download | Live | Very small models from Telegram that look out for the names in your dictionaries. Each understands only its own language. On 30 public test clips per language on one phone, TinyASR Slovak made fewer word errors than Parakeet TDT V3 Slovak (5.1 % and 9.0 %), and TinyASR English made more than Parakeet Ultra (6.3 % and 4.7 %). | [Telegram](https://huggingface.co/TelegramMessenger/TinyASR) |
 | **Whistle, experimental** | English, German, French, Spanish, Italian, Dutch, Polish; auto-detect | After Stop | Very small download; separate CPU worker loads for every recording. Live text and manual language selection are not exposed by this app. | [Cactus Compute](https://huggingface.co/Cactus-Compute/whistle) |
 | **Phonon 2, experimental** | English | After Stop | Punctuation and capitalization; separate CPU runtime. Android performance varies and has no controlled ranking here. | [Fermion Research](https://www.fermionresearch.com/models/phonon-2/) · [app package/runtime](https://huggingface.co/eschmidbauer/phonon-2-c) |
 | **Parakeet Redux** | 25 European languages | After Stop | Compact packed ternary CPU model, about 213 MB. Android speed is unmeasured; publisher results show a noise-accuracy trade-off. | [Moondream](https://huggingface.co/moondream/parakeet-redux) · [packed GGUF](https://huggingface.co/mudler/parakeet-cpp-gguf) |
@@ -96,6 +98,8 @@ unknown means no comparable measurement is available, not zero usage.
 | ASR4ALL Small | 38.6 | 38.6 | 273 MiB sampled app/test PSS on one S25 Ultra fixture |
 | ASR4ALL Medium | Included in this branch | 72.5 in the APK plus a recoverable private cache | 324 MiB on the same fixture |
 | ASR4ALL Large | 123.1 | 123.1 | 422 MiB on the same fixture |
+| TinyASR Slovak | 33.8 | 41.9 | 115-121 MB peak in a stand-alone test on one phone |
+| TinyASR English | 35.3 | 40.5 | 109 MB peak in the same test |
 | Whistle | 16.9 | 16.9 | Unknown; comparison excludes its separate worker |
 | Phonon 2 | 186.6 | 255.4 | Unknown; measure sampled app RAM on your device |
 | Orukeet | 486.8 | 671.6 | Unknown across devices; use Model comparison |
@@ -154,15 +158,16 @@ cadence, keyboard behavior, sustained heat and battery use require that check.
 
 ## Editing buttons while dictating
 
-Model Options has an **Editing buttons while dictating** setting, off by default. It needs **Live text at pauses** and one of the offline Parakeet models: TDT V3, Orukeet, Ultra or the Slovak model. With SK | EN routing, both routed models must be among them. The keyboard dictation screen then shows two equal columns of buttons, a tall delete-word button and a slim, tall ABC button: "Aa→a" over space, delete one character over ".", then delete one word, then ABC at the right edge. The SK | EN switch moves to a column on the left. They work while recording and while the final text is being decoded. Holding delete or space repeats it.
+Model Options has an **Editing buttons while dictating** setting, off by default. It works with TinyASR, which needs no other setting, and with the offline Parakeet models (TDT V3, Orukeet, Ultra or the Slovak model) when **Live text at pauses** is on. With SK | EN routing, both routed models must be among them. The keyboard dictation screen then shows two equal columns of buttons, a tall delete-word button and a slim, tall ABC button: "Aa→a" over space, delete one character over ".", then delete one word, then ABC at the right edge. The SK | EN switch moves to a column on the left. They work while recording and while the final text is being decoded. Holding delete or space repeats it.
 
-- A tap makes the text recognized so far permanent, then edits the text before the cursor. Later speech is added after it. The audio of permanent text is not transcribed again, so that text is never sent again or duplicated.
+- A tap makes the text recognized so far permanent, then edits the text before the cursor. Later speech is added after it. With Parakeet the audio of permanent text is not transcribed again, so that text is never sent again or duplicated.
+- TinyASR keeps listening without a break and always reports the whole text, so the app compares words to find where the new text starts. If you edit in the middle of speaking, while the last word is still changing, about one edit in 70 repeated or lost a word in our test. It is safest to pause briefly before you edit.
 - Delete one character removes one visible character, including emoji with skin tones, ZWJ sequences and flags. Delete one word removes the word with its punctuation and the spaces before it. A line break directly before the cursor is removed on its own.
 - "Aa→a" makes the nearest capitalized word before the cursor start with a small letter, at any distance. Each tap moves one word further back. It skips all-caps and mixed words such as "USA" or "iPhone", and "I". An apostrophe or hyphen keeps a word together, so names like "O'Brien" or "Jean-Luc" are skipped whole, while "Don't" becomes "don't". It changes only that letter, not a period before it.
 - "." replaces spaces before the cursor and one trailing "." or ",", so `That is all,` becomes `That is all.` and a period is never doubled.
 - Transcript cleanup is off for these dictations, because it would rewrite text that is already permanent. Personal vocabulary still applies.
 - ABC opens a QWERTY letter keyboard while dictation keeps running. Letters are typed at the cursor like the other buttons, so the live text is kept and later speech goes in after them. Shift makes the next letter capital; a second tap locks capitals. Long-press a letter for its Slovak and Czech accented forms, then slide and release to pick one. Long-pressing a top-row key offers its digit first (q is 1 through p is 0). The bottom row has a wide space, delete character, cursor arrows that move one character and a period; delete word sits at the right end of the A–L row, and a tall key on the right goes back to the dictation buttons. While the letter keys are open, silence does not stop the recording and tapping the screen does not stop it either; the Stop button still does.
-- The buttons are hidden for streaming models such as Nemotron, whose earlier words can still change. They are also hidden when another app opens the voice input screen directly, because there is no text field to edit.
+- The buttons are hidden for the other streaming models, such as Nemotron and ASR4ALL. They are also hidden when another app opens the voice input screen directly, because there is no text field to edit.
 
 ## Live text at pauses
 
@@ -174,6 +179,25 @@ Model Options has an **Editing buttons while dictating** setting, off by default
 - **Latin letters only**, on by default, applies to the Parakeet models. Parakeet Ultra and the Slovak model sometimes write a few English words in Cyrillic letters, such as "стопс" for "stops". This setting spells them in Latin letters, with Slovak letters (č, š, ž) for the Slovak model. Turn it off if you dictate Russian, Ukrainian or Bulgarian.
 
 ## Model downloads
+
+### TinyASR
+
+TinyASR is a small speech recognizer from Telegram (Apache 2.0). The app compiles its
+[open source library](https://github.com/dkaraush/tinyasr) at a pinned revision and downloads
+SHA-256-checked model files, packed with gzip, from Hugging Face. It runs offline with two CPU
+threads and is released after each recording.
+
+Before and during a recording the app tells TinyASR which names to expect: words the calling app
+sends with its request, your personal dictionary, and the shared keyboard dictionary when that is
+on, at most 64 in total. Names with capitals go first. In our test this raised correctly written
+names from 22 to 28 of 36 in Slovak and from 71 to 77 of 81 in English. The list stays on the
+phone, is never logged, and is empty in password and private fields.
+
+Each model understands one language. With both downloaded, the **SK | EN** button can switch
+between them, also while you speak. Pause briefly when you tap: a word spoken right across the
+tap can be split. The
+[editing buttons](#editing-buttons-while-dictating) work with both. While you speak, the full stop
+at the very end of the live text is hidden, because it often comes only from a pause. If you edit there, type it with the "." button.
 
 ### Whistle experimental option
 

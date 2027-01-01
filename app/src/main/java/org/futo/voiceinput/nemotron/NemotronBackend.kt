@@ -18,9 +18,11 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.futo.voiceinput.backend.ContextBiasing
 import org.futo.voiceinput.backend.StreamingSpeechBackend
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 private const val SAMPLE_RATE = 16_000
 private val LANGUAGE_TAG = Regex("\\s*<([A-Za-z]{2,3}(?:-[A-Za-z]{2,4})?)>\\s*$")
@@ -30,6 +32,9 @@ internal interface SherpaStreamingDecoder {
     fun setLanguage(language: String) {}
     fun acceptAudio(samples: FloatArray): String
     fun finish(): String
+    /** A whole recording at once; null when the decoder has no separate way for it. */
+    fun transcribe(samples: FloatArray): String? = null
+    fun setContextPhrases(phrases: List<String>) {}
     fun close()
 }
 
@@ -40,7 +45,9 @@ class SherpaStreamingBackend internal constructor(
     private val catchingUpSamples: Int = SAMPLE_RATE,
     private var decoder: SherpaStreamingDecoder? = null,
     private val languageOverride: String? = null
-) : StreamingSpeechBackend {
+) : StreamingSpeechBackend, ContextBiasing {
+    /** Waits for the thread that uses the decoder. */
+    private val newPhrases = AtomicReference<List<String>?>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val queuedSamples = AtomicLong()
     private var audio: Channel<FloatArray>? = null
@@ -84,6 +91,7 @@ class SherpaStreamingBackend internal constructor(
         worker = scope.async {
             for (chunk in requireNotNull(audio)) {
                 currentCoroutineContext().ensureActive()
+                applyNewPhrases(decoder)
                 val text = decoder.acceptAudio(chunk).trim()
                 queuedSamples.addAndGet(-chunk.size.toLong())
                 updateCatchingUp(queuedSamples.get() > catchingUpSamples)
@@ -109,7 +117,9 @@ class SherpaStreamingBackend internal constructor(
         audio = null
         worker = null
         updateCatchingUp(false)
-        val result = decoderOrThrow().finish().trim()
+        val decoder = decoderOrThrow()
+        applyNewPhrases(decoder)
+        val result = decoder.finish().trim()
         if (!autoDetectLanguage) return result
         val tag = LANGUAGE_TAG.find(result) ?: return result
         detectedLanguage = tag.groupValues[1]
@@ -117,6 +127,11 @@ class SherpaStreamingBackend internal constructor(
     }
 
     override suspend fun transcribe(samples: FloatArray): String {
+        withContext(Dispatchers.Default) {
+            val decoder = decoderOrThrow()
+            applyNewPhrases(decoder)
+            decoder.transcribe(samples)
+        }?.let { return it.trim() }
         startStreaming({}, {})
         acceptAudio(samples)
         return finishStreaming()
@@ -130,6 +145,12 @@ class SherpaStreamingBackend internal constructor(
         decoder?.close()
         decoder = null
         scope.cancel()
+    }
+
+    override fun setContextPhrases(phrases: List<String>) = newPhrases.set(phrases)
+
+    private fun applyNewPhrases(decoder: SherpaStreamingDecoder) {
+        newPhrases.getAndSet(null)?.let(decoder::setContextPhrases)
     }
 
     private fun updateCatchingUp(value: Boolean) {

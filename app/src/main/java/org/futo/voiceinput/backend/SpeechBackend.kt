@@ -17,6 +17,12 @@ interface SpeechBackend {
     suspend fun close()
 }
 
+/** A recognizer that can be told which names and words to expect. */
+interface ContextBiasing {
+    /** Replaces the earlier phrases, also during a recording. */
+    fun setContextPhrases(phrases: List<String>)
+}
+
 interface StreamingSpeechBackend : SpeechBackend {
     fun startStreaming(
         onPartial: (String) -> Unit,

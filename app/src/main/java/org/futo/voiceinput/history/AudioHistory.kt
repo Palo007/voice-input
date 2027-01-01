@@ -19,17 +19,20 @@ import kotlinx.coroutines.withContext
 import org.futo.voiceinput.BuildConfig
 import org.futo.voiceinput.SharedDictionary
 import org.futo.voiceinput.TranscriptFinalizer
+import org.futo.voiceinput.backend.ContextBiasing
 import org.futo.voiceinput.diagnostics.AppDiagnostics
 import org.futo.voiceinput.diagnostics.DiagnosticEvent
 import org.futo.voiceinput.diagnostics.DiagnosticMetric
 import org.futo.voiceinput.diagnostics.DiagnosticConfiguration
 import org.futo.voiceinput.modelNeedsDownloading
 import org.futo.voiceinput.selectedWhisperModelsForCurrentSettings
+import org.futo.voiceinput.recognition.ContextPhrases
 import org.futo.voiceinput.recognition.DictationLanguage
 import org.futo.voiceinput.recognition.LanguageRouting
 import org.futo.voiceinput.recognition.RecognitionModelLifecycle
 import org.futo.voiceinput.recognition.RecognitionModelSelection
 import org.futo.voiceinput.recognition.RecognitionRuntimeCallbacks
+import org.futo.voiceinput.recognition.languageRoutes
 import org.futo.voiceinput.recognition.savedRecognitionModelSelection
 import org.futo.voiceinput.settings.*
 import java.io.File
@@ -43,12 +46,10 @@ suspend fun Context.purgeAudioHistory() = withContext(Dispatchers.IO) {
 private fun Context.historyModelLifecycle() =
     RecognitionModelLifecycle.create(filesDir, BuildConfig.BUNDLE_PARAKEET_MODEL)
 
-/** Language routing as in dictation: the setting is on and the Slovak model is installed. */
+/** Language routing as in dictation: the setting is on and both languages have a model. */
 suspend fun Context.historyRoutingActive(): Boolean = withContext(Dispatchers.IO) {
-    getSetting(ROUTE_BY_LANGUAGE) && runCatching {
-        historyModelLifecycle().readiness(
-            RecognitionModelSelection(runtimeId = LanguageRouting.SLOVAK_RUNTIME))?.isReady == true
-    }.getOrDefault(false)
+    getSetting(ROUTE_BY_LANGUAGE) && LanguageRouting.isAvailable(
+        savedRecognitionModelSelection().runtimeId, languageRoutes(historyModelLifecycle()))
 }
 
 /**
@@ -59,9 +60,9 @@ suspend fun Context.retranscribeAudio(id: String, language: DictationLanguage? =
     withContext(Dispatchers.IO) {
         val routing = historyRoutingActive()
         val saved = savedRecognitionModelSelection()
-        val runtime = LanguageRouting.routeRuntime(saved.runtimeId, routing, language)
-        val selection = if (runtime == saved.runtimeId) saved else RecognitionModelSelection(runtimeId = runtime)
         val lifecycle = historyModelLifecycle()
+        val runtime = LanguageRouting.routeRuntime(saved.runtimeId, routing, language, languageRoutes(lifecycle))
+        val selection = if (runtime == saved.runtimeId) saved else RecognitionModelSelection(runtimeId = runtime)
         val readiness = lifecycle.readiness(selection)
         val report = AppDiagnostics.session(readiness?.model?.id ?: selection.runtimeId)
         report?.event(DiagnosticEvent.SESSION_STARTED, mapOf(DiagnosticMetric.RETRANSCRIPTION to 1L))
@@ -100,6 +101,10 @@ suspend fun Context.retranscribeAudio(id: String, language: DictationLanguage? =
                     report?.event(DiagnosticEvent.MODEL_LOAD_FINISHED,
                         mapOf(DiagnosticMetric.DURATION_MS to SystemClock.elapsedRealtime() - loadStarted))
                     report?.let { AppDiagnostics.sample(it.id, it.model, detailed = true) }
+                    val vocabulary = getSetting(PERSONAL_DICTIONARY)
+                    val sharedWords = SharedDictionary.forDictation(this@retranscribeAudio)
+                    (backend as? ContextBiasing)?.setContextPhrases(
+                        ContextPhrases.build(emptyList(), vocabulary, sharedWords.words))
                     val recognitionStarted = SystemClock.elapsedRealtime()
                     report?.event(DiagnosticEvent.RECOGNITION_STARTED,
                         mapOf(DiagnosticMetric.AUDIO_MS to samples.size.toLong() * 1000 / 16000))
@@ -114,8 +119,7 @@ suspend fun Context.retranscribeAudio(id: String, language: DictationLanguage? =
                     val finalized = TranscriptFinalizer.clean(this@retranscribeAudio, raw,
                         selection.runtimeId.toSpeechBackendType(), backend.detectedLanguage,
                         LanguageRouting.cleanupLanguage(routing, language),
-                        getSetting(PERSONAL_DICTIONARY), report,
-                        sharedWords = SharedDictionary.forDictation(this@retranscribeAudio))
+                        vocabulary, report, sharedWords = sharedWords)
                     // An empty result, even a deliberate one, must not replace the saved transcript.
                     check(finalized.text.isNotBlank()) {
                         "No speech was recognized. The audio is still saved."

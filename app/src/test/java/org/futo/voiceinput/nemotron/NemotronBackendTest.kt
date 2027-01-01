@@ -32,6 +32,33 @@ class NemotronBackendTest {
     }
 
     @Test
+    fun contextPhrasesReachTheDecoderBeforeTheNextAudio() = runBlocking {
+        val calls = Collections.synchronizedList(mutableListOf<String>())
+        val decoder = object : SherpaStreamingDecoder {
+            override fun reset() { calls += "reset" }
+            override fun acceptAudio(samples: FloatArray): String { calls += "audio"; return "" }
+            override fun finish(): String { calls += "finish"; return "" }
+            override fun transcribe(samples: FloatArray): String { calls += "whole"; return " text " }
+            override fun setContextPhrases(phrases: List<String>) { calls += phrases.toString() }
+            override fun close() {}
+        }
+        val backend = SherpaStreamingBackend(decoder = decoder)
+        try {
+            backend.setContextPhrases(listOf("replaced"))
+            backend.setContextPhrases(listOf("Anna"))
+            backend.startStreaming({}, {})
+            backend.acceptAudio(floatArrayOf(0.1f))
+            backend.finishStreaming()
+            assertEquals(listOf("reset", "[Anna]", "audio", "finish"), calls.toList())
+            calls.clear()
+
+            backend.setContextPhrases(emptyList())
+            assertEquals("text", backend.transcribe(floatArrayOf(0.1f)))
+            assertEquals(listOf("[]", "whole"), calls.toList())
+        } finally { backend.close() }
+    }
+
+    @Test
     fun appliesSelectedLanguageWhenLoading() = runBlocking {
         val decoder = FakeNemotronDecoder()
         val backend = SherpaStreamingBackend(decoderFactory = { decoder })

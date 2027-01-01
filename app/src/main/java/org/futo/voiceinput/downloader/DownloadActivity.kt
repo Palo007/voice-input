@@ -74,6 +74,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
+import org.futo.voiceinput.recognition.PackedDownload
 import org.futo.voiceinput.recognition.RecognitionModelArtifact
 import kotlin.math.max
 
@@ -112,7 +113,9 @@ class ModelInfo(
     size: Long,
     progress: Float = 0.0f,
     error: Boolean = false,
-    finished: Boolean = false
+    finished: Boolean = false,
+    /** Set when [url] is a gzip file; [size] is then its size. */
+    val packed: PackedDownload? = null
 ) {
     var size by mutableStateOf(size)
     var progress by mutableStateOf(progress)
@@ -122,6 +125,15 @@ class ModelInfo(
     var installationProgress by mutableStateOf<Float?>(null)
     var errorMessage by mutableStateOf<String?>(null)
     var restarted by mutableStateOf(false)
+
+    /** Needed on the device to download and unpack this file. */
+    val spaceBytes get() = (expectedSize ?: size) + (packed?.sizeBytes ?: 0L)
+
+    /** What an earlier, interrupted download left here. */
+    fun savedBytes(): Long = when (val packed = packed) {
+        null -> retainedDownloadBytes(targetFile, requireNotNull(expectedSize))
+        else -> packedFile(targetFile).let { if (it.isFile) it.length() else retainedDownloadBytes(it, packed.sizeBytes) }
+    }
 }
 
 internal fun whisperModel(fileName: String): ModelData? =
@@ -505,14 +517,16 @@ class DownloadActivity : ComponentActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             val lastUpdate = AtomicLong(0)
             val context = coroutineContext
+            val packed = model.packed
+            val transferSize = packed?.sizeBytes ?: requireNotNull(model.expectedSize)
             val progress: (Long) -> Unit = { downloaded ->
                 context.ensureActive()
                 val now = SystemClock.elapsedRealtime()
                 val previous = lastUpdate.get()
-                if (downloaded == model.expectedSize ||
+                if (downloaded == transferSize ||
                     now - previous >= 250L && lastUpdate.compareAndSet(previous, now)) {
                     updateModelOnMain {
-                        model.progress = model.expectedSize?.let { downloaded.toFloat() / it } ?: 0f
+                        model.progress = downloaded.toFloat() / transferSize
                     }
                 }
             }
@@ -520,9 +534,11 @@ class DownloadActivity : ComponentActivity() {
             try {
                 val size = requireNotNull(model.expectedSize)
                 val hash = requireNotNull(model.sha256)
-                retryDownload({ retainedDownloadBytes(model.targetFile, size) }, { ensureActive(); delay(2_000) }) {
-                    downloadModelFile(httpClient, model.url, model.targetFile, size, hash, restart, progress)
+                val file = if (packed == null) model.targetFile else packedFile(model.targetFile)
+                retryDownload(model::savedBytes, { ensureActive(); delay(2_000) }) {
+                    downloadModelFile(httpClient, model.url, file, transferSize, packed?.sha256 ?: hash, restart, progress)
                 }
+                if (packed != null) unpackModelFile(file, model.targetFile, size, hash)
                 ensureActive()
                 markFinished(model)
             } catch (cancelled: CancellationException) {
@@ -737,7 +753,8 @@ class DownloadActivity : ComponentActivity() {
                 targetFile = File(targetDir, it.name),
                 sha256 = it.sha256,
                 expectedSize = it.sizeBytes,
-                size = it.sizeBytes
+                packed = it.packed,
+                size = it.transferBytes
             )
         }
     }
@@ -812,10 +829,8 @@ class DownloadActivity : ComponentActivity() {
                 val incomplete = incompleteDownloads(allRequestedFiles, ::isValidTargetFile)
                 val archive = archiveToDownload
                 if (archive == null) {
-                    val partial = incomplete.sumOf { model ->
-                        retainedDownloadBytes(model.targetFile, requireNotNull(model.expectedSize))
-                    }
-                    val complete = allRequestedFiles.filter { it !in incomplete }.sumOf { it.size }
+                    val partial = incomplete.sumOf { it.savedBytes() }
+                    val complete = allRequestedFiles.filter { it !in incomplete }.sumOf { it.spaceBytes }
                     // Complete files of a managed model wait in staging; other ones are installed.
                     hasPartialDownload = partial > 0 || managedModel != null && incomplete.isNotEmpty() && complete > 0
                     confirmation = confirmation?.let {

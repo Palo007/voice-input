@@ -5,7 +5,7 @@ package org.futo.voiceinput
  * and "open ai" becomes "OpenAI". Only the same letters match. Similar-sounding words are left alone,
  * because a typing dictionary holds many words and would replace correct ones (other word endings).
  */
-internal class SharedWords(words: Collection<String>) {
+internal class SharedWords(val words: Collection<String>) {
     /** For the suggestion bar; prepared on first use, off the main thread. */
     val suggestions by lazy { WordSuggestions(words) }
 

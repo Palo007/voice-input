@@ -59,16 +59,18 @@ in this fork.
 If you dictate in both Slovak and English, the app can use the Slovak model for
 Slovak and your selected model (for example Parakeet Ultra) for English.
 
-1. In **Model Options**, download **Parakeet TDT V3 Slovak**. Keep your usual
-   English model selected.
+1. In **Model Options**, download **Parakeet TDT V3 Slovak** or **TinyASR
+   Slovak**. Keep your usual English model selected.
 2. Turn on **Pick the model by language** (in Model Options, above the model
-   list). The switch is greyed out until the Slovak model is downloaded.
+   list). The switch is greyed out until a Slovak model is downloaded.
+   If you have both, choose one under **Slovak model for SK**.
 3. Start dictation. An **SK | EN** button appears under the model name:
-   - **SK** uses Parakeet TDT V3 Slovak. English cleanup (S1) is skipped.
+   - **SK** uses your Slovak model. English cleanup (S1) is skipped.
    - **EN** uses your selected model. English cleanup runs if you turned it on.
-4. Tap SK or EN before you speak or while you speak. The model name under the
-   waveform changes to the model that will be used. Your choice is remembered
-   for when the app cannot tell the language itself.
+4. Tap SK or EN before you speak, or while you speak when both sides use a
+   Parakeet TDT or TinyASR model. What you said before the tap keeps its language.
+   The model name under the waveform changes to the model that will be used. Your
+   choice is remembered for when the app cannot tell the language itself.
 
 **The button sets itself from your text.** When the voice keyboard opens, it
 looks at the last words before the cursor. If they are clearly Slovak or
@@ -107,8 +109,9 @@ the cursor or your last choice decides. To check what your keyboard shares, open
 
 ## Keyboard dictation screen
 
-These options are in **Model Options** and work with the offline Parakeet
-models (TDT V3, Orukeet, Ultra and the Slovak model):
+These options are in **Model Options**. Both work with the offline Parakeet
+models (TDT V3, Orukeet, Ultra and the Slovak model). TinyASR always shows live
+text, so it needs only the second one:
 
 - **Live text at pauses** shows text at each pause while you speak. If
   everything is already shown when you press Stop, the keyboard closes at once.

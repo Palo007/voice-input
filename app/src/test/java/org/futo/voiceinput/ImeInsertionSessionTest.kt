@@ -454,6 +454,17 @@ class ImeInsertionSessionTest {
         }
     }
 
+    @Test fun afterACursorMoveAFullStopHiddenInLiveTextIsNoReasonToRefuse() {
+        for ((result, expected) in listOf("Hello world." to "Hello world", "Hello world. Next" to "Next Hello world")) {
+            val editor = Editor()
+            val session = ImeInsertionSession(editor)
+            assertTrue(session.partial("Hello world"))
+            editor.moveTo(0)
+            assertTrue(session.finish(result, "en"))
+            assertEquals(expected, editor.text)
+        }
+    }
+
     @Test fun afterACursorMoveAResultWithoutNewTextChangesNothing() {
         val editor = Editor()
         val session = ImeInsertionSession(editor)

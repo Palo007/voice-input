@@ -31,9 +31,11 @@ import org.futo.voiceinput.parakeet.releaseParakeetArtifacts
 import org.futo.voiceinput.parakeet.releaseParakeetRuntime
 import org.futo.voiceinput.settings.ASR4ALL_VARIANT
 import org.futo.voiceinput.settings.NEMOTRON_PROFILE
+import org.futo.voiceinput.settings.SLOVAK_MODEL
 import org.futo.voiceinput.settings.SPEECH_BACKEND
 import org.futo.voiceinput.settings.SpeechBackendType
 import org.futo.voiceinput.settings.dataStore
+import org.futo.voiceinput.settings.getSetting
 import org.futo.voiceinput.settings.toSpeechBackendType
 import java.io.File
 
@@ -66,6 +68,11 @@ class RecognitionModelLifecycle(
     private val models: List<RecognitionModel> = RecognitionModelCatalog.models,
     private val isBundled: (RecognitionModel) -> Boolean = { false }
 ) {
+    /** The installed ones of [LanguageRouting.ROUTED_RUNTIMES]. */
+    fun installedRoutes(): Set<String> = LanguageRouting.ROUTED_RUNTIMES.filter { runtime ->
+        runCatching { readiness(RecognitionModelSelection(runtimeId = runtime))?.isReady == true }.getOrDefault(false)
+    }.toSet()
+
     fun readiness(selection: RecognitionModelSelection): RecognitionModelReadiness? {
         val variantId = if (selection.runtimeId == "asr4all") Asr4allModels.selected(selection.variantId ?: "m").variantId
             else selection.variantId
@@ -316,6 +323,10 @@ internal fun MutablePreferences.setRecognitionModelSelection(selection: Recognit
     this[SPEECH_BACKEND.key] = selection.runtimeId
     selection.variantId?.let { variant -> variantSetting(selection.runtimeId)?.let { this[it.key] = variant } }
 }
+
+/** What [LanguageRouting] may choose from: the installed models, with only the chosen Slovak one. */
+suspend fun Context.languageRoutes(lifecycle: RecognitionModelLifecycle): Set<String> =
+    LanguageRouting.withChosenSlovak(lifecycle.installedRoutes(), getSetting(SLOVAK_MODEL))
 
 suspend fun Context.savedRecognitionModelSelection(): RecognitionModelSelection =
     dataStore.data.first().recognitionModelSelection()

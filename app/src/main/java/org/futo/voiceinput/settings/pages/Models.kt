@@ -62,7 +62,9 @@ import org.futo.voiceinput.downloader.startRecognitionModelDownloadActivity
 import org.futo.voiceinput.settings.ENABLE_MULTILINGUAL
 import org.futo.voiceinput.settings.ENGLISH_MODEL_INDEX
 import org.futo.voiceinput.settings.MULTILINGUAL_MODEL_INDEX
+import org.futo.voiceinput.settings.SLOVAK_MODEL
 import org.futo.voiceinput.settings.SPEECH_BACKEND
+import org.futo.voiceinput.settings.SettingRadio
 import org.futo.voiceinput.settings.ScreenTitle
 import org.futo.voiceinput.settings.ScrollableList
 import org.futo.voiceinput.settings.SettingsViewModel
@@ -510,25 +512,39 @@ fun ModelsScreen(
     }
 }
 
-/** "Pick the model by language": usable only while the Slovak model is installed. */
+/** "Pick the model by language": usable only while both languages have a model. */
 @Composable
 private fun LanguageRoutingSetting() {
     val context = LocalContext.current
     val revision = observeModelReadinessChanges()
-    val slovakInstalled = remember(revision) {
-        runCatching {
-            RecognitionModelLifecycle.create(context.filesDir, BuildConfig.BUNDLE_PARAKEET_MODEL)
-                .readiness(RecognitionModelSelection(runtimeId = LanguageRouting.SLOVAK_RUNTIME))?.isReady == true
-        }.getOrDefault(false)
+    val (selected, _) = useDataStore(SPEECH_BACKEND)
+    val installed = remember(revision) {
+        RecognitionModelLifecycle.create(context.filesDir, BuildConfig.BUNDLE_PARAKEET_MODEL).installedRoutes()
     }
+    val available = LanguageRouting.isAvailable(selected, installed)
     val item = useDataStore(ROUTE_BY_LANGUAGE)
     SettingToggleDataStoreItem(
         title = stringResource(R.string.route_by_language_title),
         dataStoreItem = item,
-        subtitle = stringResource(if (slovakInstalled) R.string.route_by_language_description
+        subtitle = stringResource(if (available) R.string.route_by_language_description
             else R.string.route_by_language_needs_slovak),
-        disabled = !slovakInstalled
+        disabled = !available
     )
+    val slovak = LanguageRouting.SLOVAK_RUNTIMES.filter { it in installed }
+    if (available && item.value && slovak.size > 1) {
+        SettingRadio(
+            title = stringResource(R.string.slovak_model_title),
+            options = slovak,
+            optionNames = slovak.map { runtime -> RecognitionModelCatalog.models.first { it.runtimeId == runtime }.displayName },
+            setting = SLOVAK_MODEL,
+            // Shows the model in use until the user chooses one.
+            normalizeValue = { chosen ->
+                LanguageRouting.slovakRuntime(selected, LanguageRouting.withChosenSlovak(installed, chosen)).orEmpty()
+            }
+        )
+        Text(stringResource(R.string.slovak_model_description), style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    }
 }
 
 @Composable

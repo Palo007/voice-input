@@ -1,0 +1,20 @@
+# JNI library for TinyASR (Telegram, Apache-2.0). Built by the Gradle task buildTinyAsr; see docs/plans/tinyasr-integration.md.
+[package]
+name = "tinyasr_jni"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "caecfc07cc1ebc5cc13337642ae7641c56455a6d" }
+jni-sys = "0.3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+debug = "line-tables-only" # Gradle strips the packaged library and keeps the symbols apart
+panic = "unwind"           # a panic ends the recognizer's thread, not the app
