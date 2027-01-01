@@ -306,6 +306,19 @@ abstract class RecordingSession {
             backupFailed(13L, error)
         }
     }
+
+    /**
+     * The user left or sent the message without stopping: the live text stays in the field, so it belongs to the
+     * recording too. Text saved after Stop is the better one and stays.
+     */
+    private fun saveLiveTranscript(id: String, text: String) {
+        try {
+            val history = context.audioHistory()
+            if (history.transcript(id) == null) history.saveTranscript(id, text)
+        } catch (error: Exception) {
+            backupFailed(13L, error)
+        }
+    }
     private val streamingAudio = StreamingAudioReplay()
     private var selectedManagedModel: RecognitionModel? = null
     var selectedModelName: String? = null
@@ -345,6 +358,8 @@ abstract class RecordingSession {
      */
     private var shownStream: String? = null
     private var permanentStream = ""
+    /** The live text of a streaming model that is not in [StreamedLiveText.EDITABLE_RUNTIMES]. Guarded by this. */
+    private var otherStream = ""
     /** The streaming model of this recording, and the sample where a switch ended its audio. Guarded by this. */
     private class LiveStream(val backend: StreamingSpeechBackend, val language: String?) { var end: Int? = null }
     private var liveStream: LiveStream? = null
@@ -371,8 +386,15 @@ abstract class RecordingSession {
         frozenSegments = 0
         shownStream = null
         permanentStream = ""
+        otherStream = ""
         liveStream = null
     }
+
+    /** All live text of this recording so far, also what the user already made permanent. */
+    @Synchronized
+    private fun liveTextSoFar(): String = SwitchSegments.join(
+        decodedSegments.map { it.text } + listOfNotNull(openGroup?.segment?.text) +
+            (shownStream ?: permanentStream.ifEmpty { otherStream }))
 
     @Synchronized
     private fun capturedSampleCount(): Int = floatSamples.position()
@@ -455,6 +477,7 @@ abstract class RecordingSession {
         if (stream != null) {
             permanentStream = stream
             shownStream = null
+            liveStream?.backend?.keepLiveText()
         }
         editedWhileDictating = true
         true
@@ -630,7 +653,9 @@ abstract class RecordingSession {
         val parakeetLeaseToRelease: OwnedParakeetLease?
         val backupToClose: AudioHistoryStore.Capture?
         val modelSessionToRelease: AutoCloseable?
+        val unsavedTranscript: Pair<String, String>?
         synchronized(this) {
+            unsavedTranscript = backupId?.second?.let { it to correctWords(liveTextSoFar()) }?.takeIf { it.second.isNotBlank() }
             modelSessionToRelease = modelSession?.second
             modelSession = null
             recognitionGeneration += 1
@@ -676,7 +701,10 @@ abstract class RecordingSession {
             recorderJobToJoin?.join()
             modelJobToJoin?.join()
             loadModelJobToJoin?.join()
-            withContext(Dispatchers.IO) { runCatching { backupToClose?.close() } }
+            withContext(Dispatchers.IO) {
+                runCatching { backupToClose?.close() }
+                unsavedTranscript?.let { (id, text) -> saveLiveTranscript(id, text) }
+            }
             try {
                 (parakeetLeaseToRelease?.lease ?: backendToClose)?.let { releaseKeepingWarm(it) }
             } finally { modelSessionToRelease?.close() }
@@ -1790,7 +1818,10 @@ abstract class RecordingSession {
                         // Not after a switch took this model: its text is then already a segment.
                         if (backendForGeneration(streamGeneration) === backend) {
                             if (result.isNotBlank()) liveBenchmarkSession?.milestone("firstPartial")
-                            if (editable) deliverStreamedText(result) else partialResult(correctWords(result))
+                            if (editable) deliverStreamedText(result) else {
+                                synchronized(this@RecordingSession) { otherStream = result }
+                                partialResult(correctWords(result))
+                            }
                         }
                     }
                 }

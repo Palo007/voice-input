@@ -15,11 +15,16 @@ use tinyasr::{Event, Models, Options, Session, Transcription, Word, DEFAULT_BEAM
 /// Strength of the phrase hints; measured in docs/plans/tinyasr-integration.md.
 const PHRASE_SCORE: f32 = 1.3;
 const THREADS: usize = 2;
+/// The whole-recording text replaces the live text only if it has at least this share of its words, and at most this
+/// many fewer: it can skip quiet speech and speech in another language. In tests they differed by one word at most.
+const MIN_WORDS: f32 = 0.9;
+const MAX_FEWER_WORDS: f32 = 3.0;
 
 enum Command {
     Start,
     Push(Vec<f32>),
-    Finish,
+    /// True: the user made live text permanent, so the final text must be the live one.
+    Finish(bool),
     File(Vec<f32>),
     Phrases(Vec<String>),
     Close,
@@ -46,6 +51,8 @@ impl Handle {
 struct Text {
     fixed: String,
     open: String,
+    /// Where the last final word ends, in seconds.
+    heard: f32,
 }
 
 impl Text {
@@ -55,6 +62,7 @@ impl Text {
                 Event::Commit(words) => {
                     append(&mut self.fixed, &words);
                     self.open.clear();
+                    self.heard = words.last().map_or(self.heard, |word| word.end);
                 }
                 Event::Replace(words) => {
                     self.fixed.clear();
@@ -78,6 +86,39 @@ impl Text {
     }
 }
 
+/// The same recording sentence by sentence with full context, next to the live text. It is more accurate and does not
+/// end a sentence at every pause; when the recording ends, only its last sentence is left to recognize.
+struct Whole<'m> {
+    file: Transcription<'m>,
+    text: String,
+}
+
+impl Whole<'_> {
+    fn push(&mut self, samples: &[f32], heard: f32) {
+        self.file.push(samples);
+        // Only when there is speech it has not given yet: asked during silence, it drops the audio so far, and with
+        // it the start of the next word.
+        while heard > Transcription::position(&self.file) + 0.1 {
+            let Some(words) = self.file.next() else { break };
+            append(&mut self.text, &words);
+        }
+    }
+
+    fn finish(mut self) -> String {
+        self.file.finish();
+        for words in self.file.by_ref() {
+            append(&mut self.text, &words);
+        }
+        self.text
+    }
+}
+
+fn better(whole: String, live: String) -> String {
+    let words = |text: &str| text.split_whitespace().count() as f32;
+    let (new, old) = (words(&whole), words(&live));
+    if new >= MIN_WORDS * old && new + MAX_FEWER_WORDS >= old { whole } else { live }
+}
+
 fn append(text: &mut String, words: &[Word]) {
     for word in words {
         if !word.join && !text.is_empty() && !text.ends_with(char::is_whitespace) {
@@ -90,6 +131,7 @@ fn append(text: &mut String, words: &[Word]) {
 fn recognize(models: &Models, lang: &str, commands: &Receiver<Command>, replies: &Sender<Reply>) {
     let mut phrases: Vec<String> = Vec::new();
     let mut session: Option<Session> = None;
+    let mut whole: Option<Whole> = None;
     let mut text = Text::default();
     while let Ok(command) = commands.recv() {
         let hints: Vec<&str> = phrases.iter().map(String::as_str).collect();
@@ -103,23 +145,34 @@ fn recognize(models: &Models, lang: &str, commands: &Receiver<Command>, replies:
                 };
                 text = Text::default();
                 session = None;
-                Session::new(models, lang, options).map(|mut new| {
+                whole = None;
+                Session::new(models, lang, options).and_then(|mut new| {
+                    let mut file = Transcription::new(models, lang, DEFAULT_BEAM)?;
                     new.set_context_phrases(&hints, PHRASE_SCORE);
+                    file.set_context_phrases(&hints, PHRASE_SCORE);
                     session = Some(new);
-                    String::new()
+                    whole = Some(Whole { file, text: String::new() });
+                    Ok(String::new())
                 })
             }
             Command::Push(samples) => match session.as_mut() {
                 Some(running) => {
                     text.add(running.push(&samples));
+                    if let Some(whole) = whole.as_mut() {
+                        whole.push(&samples, text.heard);
+                    }
                     Ok(text.shown())
                 }
                 None => Err("TinyASR has not started".into()),
             },
-            Command::Finish => match session.take() {
+            Command::Finish(keep_live) => match session.take() {
                 Some(mut running) => {
                     text.add(running.finish());
-                    Ok(std::mem::take(&mut text.fixed))
+                    let live = std::mem::take(&mut text.fixed);
+                    Ok(match whole.take() {
+                        Some(whole) if !keep_live => better(whole.finish(), live),
+                        _ => live,
+                    })
                 }
                 None => Err("TinyASR has not started".into()),
             },
@@ -135,9 +188,12 @@ fn recognize(models: &Models, lang: &str, commands: &Receiver<Command>, replies:
             }),
             Command::Phrases(new) => {
                 phrases = new;
+                let hints: Vec<&str> = phrases.iter().map(String::as_str).collect();
                 if let Some(running) = session.as_mut() {
-                    let hints: Vec<&str> = phrases.iter().map(String::as_str).collect();
                     running.set_context_phrases(&hints, PHRASE_SCORE);
+                }
+                if let Some(whole) = whole.as_mut() {
+                    whole.file.set_context_phrases(&hints, PHRASE_SCORE);
                 }
                 Ok(String::new())
             }
@@ -271,9 +327,9 @@ pub unsafe extern "system" fn Java_org_futo_voiceinput_tinyasr_TinyAsrNative_pus
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_org_futo_voiceinput_tinyasr_TinyAsrNative_finish(
-    env: *mut JNIEnv, _: jobject, handle: jlong,
+    env: *mut JNIEnv, _: jobject, handle: jlong, keep_live: jboolean,
 ) -> jbyteArray {
-    call(env, handle, Command::Finish)
+    call(env, handle, Command::Finish(keep_live as u8 != 0))
 }
 
 #[no_mangle]

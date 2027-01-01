@@ -317,18 +317,20 @@ internal class ImeInsertionSession(
 
     /**
      * The final result repeats live text that was committed when the user moved on: only what
-     * follows it goes in, at the cursor. Refused when the result does not start with that text, and
-     * in number, phone and password fields, where half of a value could be wrong unnoticed.
+     * follows it goes in, at the cursor. Refused when the result does not start with the same words
+     * (a better final text may have other punctuation), and in number, phone and password fields, where half of a value could be wrong unnoticed.
      */
     private fun finishAfterMove(live: String, text: String, language: String?): Boolean {
         if (composingText != null) userMoved()
-        val result = text.trim()
-        // Live text is sent without the full stop at its end.
-        val rest = result.removePrefix(live.trim()).removePrefix(".")
-        val continues = active && result.startsWith(live.trim()) && (rest.isEmpty() || rest[0].isWhitespace()) &&
+        fun words(text: String) = WORD.findAll(text).toList()
+        fun plain(words: List<MatchResult>) = words.map { it.value.filter(Char::isLetterOrDigit).lowercase() }
+        val shown = plain(words(live))
+        val result = words(text)
+        val rest = result.getOrNull(shown.size)?.let { text.substring(it.range.first).trim() }.orEmpty()
+        val continues = active && plain(result.take(shown.size)) == shown &&
             formatting?.field?.kind in setOf(null, FieldKind.Text, FieldKind.Email, FieldKind.Url)
         liveRaw = null
-        val delivered = continues && (rest.isEmpty() || deliver(rest.trim(), composing = false, language))
+        val delivered = continues && (rest.isEmpty() || deliver(rest, composing = false, language))
         // Never a second try: the live text is no longer known.
         active = false
         return delivered
@@ -465,6 +467,7 @@ internal class ImeInsertionSession(
         val SPACED_MARKS = ".,!?;:%\u2030\u2026\uFE0F".map { it.code }.toSet()
         val SKIN_TONES = 0x1F3FB..0x1F3FF
         const val CLEARED_CURSOR = 2
+        val WORD = Regex("\\S+")
 
         /** Some editors keep a line break or a zero-width character in an empty field. */
         fun isBlankField(text: String) =

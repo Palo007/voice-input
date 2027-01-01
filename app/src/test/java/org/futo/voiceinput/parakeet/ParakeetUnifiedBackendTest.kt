@@ -52,7 +52,7 @@ private class FakeUnifiedDecoder : SherpaStreamingDecoder {
         return if (this.samples.size == 2) "two words" else "four words"
     }
 
-    override fun finish() = "four words"
+    override fun finish(keepLiveText: Boolean) = "four words"
 
     override fun close() {
         closed = true

@@ -120,7 +120,7 @@ internal class Asr4allDecoder(directory: File, geometry: JSONObject) : SherpaStr
         return pcec.text(true)
     }
 
-    override fun finish(): String {
+    override fun finish(keepLiveText: Boolean): String {
         while (readOffset < pcm.size) step()
         pcec.emitOpen()
         pcec.drain()

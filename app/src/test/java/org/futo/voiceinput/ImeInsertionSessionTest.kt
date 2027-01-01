@@ -465,6 +465,15 @@ class ImeInsertionSessionTest {
         }
     }
 
+    @Test fun afterACursorMoveOtherPunctuationInTheResultIsNoReasonToRefuse() {
+        val editor = Editor()
+        val session = ImeInsertionSession(editor)
+        assertTrue(session.partial("One. Three"))
+        editor.moveTo(0)
+        assertTrue(session.finish("One, three, two", "en"))
+        assertEquals("two One. Three", editor.text)
+    }
+
     @Test fun afterACursorMoveAResultWithoutNewTextChangesNothing() {
         val editor = Editor()
         val session = ImeInsertionSession(editor)
