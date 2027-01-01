@@ -31,9 +31,11 @@ import org.futo.voiceinput.parakeet.releaseParakeetArtifacts
 import org.futo.voiceinput.parakeet.releaseParakeetRuntime
 import org.futo.voiceinput.settings.ASR4ALL_VARIANT
 import org.futo.voiceinput.settings.NEMOTRON_PROFILE
+import org.futo.voiceinput.settings.SLOVAK_MODEL
 import org.futo.voiceinput.settings.SPEECH_BACKEND
 import org.futo.voiceinput.settings.SpeechBackendType
 import org.futo.voiceinput.settings.dataStore
+import org.futo.voiceinput.settings.getSetting
 import org.futo.voiceinput.settings.toSpeechBackendType
 import java.io.File
 
@@ -321,6 +323,10 @@ internal fun MutablePreferences.setRecognitionModelSelection(selection: Recognit
     this[SPEECH_BACKEND.key] = selection.runtimeId
     selection.variantId?.let { variant -> variantSetting(selection.runtimeId)?.let { this[it.key] = variant } }
 }
+
+/** What [LanguageRouting] may choose from: the installed models, with only the chosen Slovak one. */
+suspend fun Context.languageRoutes(lifecycle: RecognitionModelLifecycle): Set<String> =
+    LanguageRouting.withChosenSlovak(lifecycle.installedRoutes(), getSetting(SLOVAK_MODEL))
 
 suspend fun Context.savedRecognitionModelSelection(): RecognitionModelSelection =
     dataStore.data.first().recognitionModelSelection()

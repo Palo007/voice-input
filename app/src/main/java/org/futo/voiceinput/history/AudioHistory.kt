@@ -32,6 +32,7 @@ import org.futo.voiceinput.recognition.LanguageRouting
 import org.futo.voiceinput.recognition.RecognitionModelLifecycle
 import org.futo.voiceinput.recognition.RecognitionModelSelection
 import org.futo.voiceinput.recognition.RecognitionRuntimeCallbacks
+import org.futo.voiceinput.recognition.languageRoutes
 import org.futo.voiceinput.recognition.savedRecognitionModelSelection
 import org.futo.voiceinput.settings.*
 import java.io.File
@@ -48,7 +49,7 @@ private fun Context.historyModelLifecycle() =
 /** Language routing as in dictation: the setting is on and both languages have a model. */
 suspend fun Context.historyRoutingActive(): Boolean = withContext(Dispatchers.IO) {
     getSetting(ROUTE_BY_LANGUAGE) && LanguageRouting.isAvailable(
-        savedRecognitionModelSelection().runtimeId, historyModelLifecycle().installedRoutes())
+        savedRecognitionModelSelection().runtimeId, languageRoutes(historyModelLifecycle()))
 }
 
 /**
@@ -60,7 +61,7 @@ suspend fun Context.retranscribeAudio(id: String, language: DictationLanguage? =
         val routing = historyRoutingActive()
         val saved = savedRecognitionModelSelection()
         val lifecycle = historyModelLifecycle()
-        val runtime = LanguageRouting.routeRuntime(saved.runtimeId, routing, language, lifecycle.installedRoutes())
+        val runtime = LanguageRouting.routeRuntime(saved.runtimeId, routing, language, languageRoutes(lifecycle))
         val selection = if (runtime == saved.runtimeId) saved else RecognitionModelSelection(runtimeId = runtime)
         val readiness = lifecycle.readiness(selection)
         val report = AppDiagnostics.session(readiness?.model?.id ?: selection.runtimeId)

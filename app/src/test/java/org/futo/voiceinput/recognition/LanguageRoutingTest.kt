@@ -36,6 +36,21 @@ class LanguageRoutingTest {
     }
 
     @Test
+    fun chosenSlovakModelWinsWhileItIsInstalled() {
+        fun slovak(selected: String, chosen: String, vararg installed: String) =
+            LanguageRouting.slovakRuntime(selected, LanguageRouting.withChosenSlovak(installed.toSet(), chosen))
+        assertEquals("tinyasr_sk", slovak("parakeet_ultra", "tinyasr_sk", "parakeet_sk", "tinyasr_sk"))
+        assertEquals("parakeet_sk", slovak("tinyasr_en", "parakeet_sk", "parakeet_sk", "tinyasr_sk", "tinyasr_en"))
+        assertEquals("parakeet_sk", slovak("parakeet_ultra", "tinyasr_sk", "parakeet_sk"))
+        assertEquals("parakeet_sk", slovak("parakeet_ultra", "", "parakeet_sk", "tinyasr_sk"))
+        assertEquals(all, LanguageRouting.withChosenSlovak(all, "tinyasr_en"))
+        // English keeps its model whatever is chosen for Slovak.
+        val parakeet = LanguageRouting.withChosenSlovak(all, "parakeet_sk")
+        assertTrue(LanguageRouting.isAvailable("tinyasr_sk", parakeet))
+        assertEquals("tinyasr_en", LanguageRouting.routeRuntime("tinyasr_sk", true, DictationLanguage.English, parakeet))
+    }
+
+    @Test
     fun routingNeedsAModelForBothLanguages() {
         fun available(selected: String, vararg installed: String) = LanguageRouting.isAvailable(selected, installed.toSet())
         assertFalse(available("asr4all"))

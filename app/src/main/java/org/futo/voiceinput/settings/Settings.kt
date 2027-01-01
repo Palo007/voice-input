@@ -175,6 +175,8 @@ val PARAKEET_KEEP_WARM_TIMEOUT_MS =
 val PARAKEET_KEEP_TWO_WARM = SettingsKey(booleanPreferencesKey("parakeet_keep_two_warm"), false)
 /** Pick the Slovak model or the selected model per recording from the SK | EN button. Off by default. */
 val ROUTE_BY_LANGUAGE = SettingsKey(booleanPreferencesKey("route_by_language"), false)
+/** The runtime for SK when several Slovak models are installed; empty until the user chooses one. */
+val SLOVAK_MODEL = SettingsKey(stringPreferencesKey("slovak_model"), "")
 /** Offline Parakeet models decode at pauses while recording and show that text live. Off by default. */
 val LIVE_TEXT_AT_PAUSES = SettingsKey(booleanPreferencesKey("live_text_at_pauses"), false)
 /**

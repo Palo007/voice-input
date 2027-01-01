@@ -87,6 +87,7 @@ import org.futo.voiceinput.recognition.decodeLiveTextGroup
 import org.futo.voiceinput.parakeet.ParakeetEngineManager
 import org.futo.voiceinput.recognition.RecognitionRuntimeCallbacks
 import org.futo.voiceinput.recognition.loadOrCloseOnFailure
+import org.futo.voiceinput.recognition.languageRoutes
 import org.futo.voiceinput.recognition.savedRecognitionModelSelection
 import org.futo.voiceinput.settings.toSpeechBackendType
 import org.futo.voiceinput.settings.toEndOfSpeechProfile
@@ -861,12 +862,12 @@ abstract class RecordingSession {
 
     /** Whether both languages have a model; the SK | EN button is only offered then. */
     suspend fun languageRoutingPossible(): Boolean =
-        LanguageRouting.isAvailable(context.savedRecognitionModelSelection().runtimeId, modelLifecycle.installedRoutes())
+        LanguageRouting.isAvailable(context.savedRecognitionModelSelection().runtimeId, context.languageRoutes(modelLifecycle))
 
     /** Whether [language] can be dictated without a download, before [create] has read the settings. */
     suspend fun canDictate(language: DictationLanguage): Boolean {
         val saved = context.savedRecognitionModelSelection()
-        val installed = modelLifecycle.installedRoutes()
+        val installed = context.languageRoutes(modelLifecycle)
         if (language == DictationLanguage.Slovak) return LanguageRouting.slovakRuntime(saved.runtimeId, installed) != null
         // Routed only to installed models.
         return LanguageRouting.routeRuntime(saved.runtimeId, true, language, installed) != saved.runtimeId || isInstalled(saved)
@@ -1065,7 +1066,7 @@ abstract class RecordingSession {
         createJob = lifecycleScope.launch {
             val base = liveBenchmarkSession?.selection ?: context.savedRecognitionModelSelection()
             baseSelection = base
-            installedRoutes = modelLifecycle.installedRoutes()
+            installedRoutes = context.languageRoutes(modelLifecycle)
             routingAvailable = liveBenchmarkSession == null &&
                 context.getSetting(ROUTE_BY_LANGUAGE) && LanguageRouting.isAvailable(base.runtimeId, installedRoutes)
             whisperCaption = if (base.runtimeId.toSpeechBackendType() == SpeechBackendType.WhisperGGML) {

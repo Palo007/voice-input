@@ -23,13 +23,19 @@ object LanguageRouting {
     private const val TINY_SLOVAK = TinyAsrModels.SLOVAK_RUNTIME
     private const val TINY_ENGLISH = TinyAsrModels.ENGLISH_RUNTIME
 
+    val SLOVAK_RUNTIMES = listOf(PARAKEET_SLOVAK, TINY_SLOVAK)
+
     /** Models the button may use instead of the selected one. */
-    val ROUTED_RUNTIMES = listOf(PARAKEET_SLOVAK, TINY_SLOVAK, TINY_ENGLISH)
+    val ROUTED_RUNTIMES = SLOVAK_RUNTIMES + TINY_ENGLISH
+
+    /** [installed] without the Slovak models the user did not choose (SLOVAK_MODEL), if the chosen one is installed. */
+    fun withChosenSlovak(installed: Set<String>, chosen: String): Set<String> =
+        if (chosen in SLOVAK_RUNTIMES && chosen in installed) installed - (SLOVAK_RUNTIMES - chosen).toSet() else installed
 
     /**
      * Slovak goes to a Slovak model, TinyASR first when the selected model is a TinyASR one. Everything else keeps
      * the user's selected model, except that English goes to TinyASR English when TinyASR Slovak is selected.
-     * [installed] holds the installed ones of [ROUTED_RUNTIMES].
+     * [installed] holds the installed ones of [ROUTED_RUNTIMES], see [withChosenSlovak].
      */
     fun routeRuntime(
         selectedRuntime: String, active: Boolean, language: DictationLanguage?, installed: Set<String>

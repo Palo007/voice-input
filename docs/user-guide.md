@@ -59,14 +59,16 @@ in this fork.
 If you dictate in both Slovak and English, the app can use the Slovak model for
 Slovak and your selected model (for example Parakeet Ultra) for English.
 
-1. In **Model Options**, download **Parakeet TDT V3 Slovak**. Keep your usual
-   English model selected.
+1. In **Model Options**, download **Parakeet TDT V3 Slovak** or **TinyASR
+   Slovak**. Keep your usual English model selected.
 2. Turn on **Pick the model by language** (in Model Options, above the model
-   list). The switch is greyed out until the Slovak model is downloaded.
+   list). The switch is greyed out until a Slovak model is downloaded.
+   If you have both, choose one under **Slovak model for SK**.
 3. Start dictation. An **SK | EN** button appears under the model name:
-   - **SK** uses Parakeet TDT V3 Slovak. English cleanup (S1) is skipped.
+   - **SK** uses your Slovak model. English cleanup (S1) is skipped.
    - **EN** uses your selected model. English cleanup runs if you turned it on.
-4. Tap SK or EN before you speak or while you speak. The model name under the
+4. Tap SK or EN before you speak, or while you speak when both sides use a
+   Parakeet model. The model name under the
    waveform changes to the model that will be used. Your choice is remembered
    for when the app cannot tell the language itself.
 
