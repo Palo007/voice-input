@@ -61,6 +61,7 @@ import org.futo.voiceinput.settings.PARAKEET_KEEP_WARM
 import org.futo.voiceinput.settings.PARAKEET_KEEP_TWO_WARM
 import org.futo.voiceinput.settings.PARAKEET_KEEP_WARM_TIMEOUT_MS
 import org.futo.voiceinput.settings.PARAKEET_USE_VAD
+import org.futo.voiceinput.settings.NAMES_FROM_NEARBY_TEXT
 import org.futo.voiceinput.settings.PERSONAL_DICTIONARY
 import org.futo.voiceinput.settings.SPEECH_BACKEND
 import org.futo.voiceinput.settings.ROUTE_BY_LANGUAGE
@@ -78,6 +79,8 @@ import org.futo.voiceinput.recognition.RecognitionModel
 import org.futo.voiceinput.recognition.RecognitionModelLifecycle
 import org.futo.voiceinput.recognition.RecognitionModelSelection
 import org.futo.voiceinput.recognition.ContextPhrases
+import org.futo.voiceinput.recognition.NearbyNames
+import org.futo.voiceinput.recognition.NearbyText
 import org.futo.voiceinput.recognition.DictationLanguage
 import org.futo.voiceinput.recognition.LanguageRouting
 import org.futo.voiceinput.recognition.StreamedLiveText
@@ -474,11 +477,17 @@ abstract class RecordingSession {
     /** Words the calling app expects (RecognizerIntent.EXTRA_BIASING_STRINGS). */
     @Volatile var callerPhrases: List<String> = emptyList()
 
+    /** Names from the text around the cursor, for this dictation only. Never log or report them. */
+    @Volatile private var nearbyNames: List<String> = emptyList()
+
+    /** Reads the text around the cursor of the current field, off the main thread; null where the host cannot. Main thread. */
+    internal open fun nearbyTextReader(): (() -> NearbyText?)? = null
+
     /** Gives [target] the names to look out for; none in private fields and model comparison. */
     @Synchronized private fun updateContextPhrases(target: SpeechBackend?) {
         if (target !is ContextBiasing) return
         target.setContextPhrases(if (privateTarget || liveBenchmarkSession != null) emptyList()
-            else ContextPhrases.build(callerPhrases, personalVocabulary, sharedWords.words))
+            else ContextPhrases.build(callerPhrases, personalVocabulary, sharedWords.words, nearbyNames))
     }
 
     private fun correctWords(text: String): String =
@@ -604,6 +613,7 @@ abstract class RecordingSession {
     fun reset() {
         createJob?.cancel()
         createJob = null
+        nearbyNames = emptyList()
         diagnostics?.end(DiagnosticEvent.SESSION_RESET)
         diagnosticSamplingJob?.cancel()
         isVADPaused = false
@@ -1159,6 +1169,22 @@ abstract class RecordingSession {
             diagnosticSamplingJob?.cancel()
             personalVocabulary = if (liveBenchmarkSession != null || privateTarget) "" else context.getSetting(PERSONAL_DICTIONARY)
             sharedWords = SharedWords.NONE
+            nearbyNames = emptyList()
+            // Only for models that can use names.
+            val readNearbyText = if (liveBenchmarkSession == null && !privateTarget && runtimes.any { it in TinyAsrModels.RUNTIMES } &&
+                context.getSetting(NAMES_FROM_NEARBY_TEXT)) nearbyTextReader() else null
+            // The other app answers, and recording must not wait for it.
+            if (readNearbyText != null) launch {
+                val started = SystemClock.elapsedRealtime()
+                nearbyNames = withContext(Dispatchers.IO) {
+                    val nearbyText = readNearbyText()
+                    // After a slow answer the text may already contain what is being dictated.
+                    if (nearbyText == null || SystemClock.elapsedRealtime() - started > NearbyText.MAX_READ_MS) return@withContext emptyList()
+                    val lists = DictationLanguage.values().mapNotNull { WordLists.get(context, it) }
+                    NearbyNames.find(nearbyText) { word, anyAccents -> lists.any { it.hasUncapitalized(word, anyAccents) } }
+                }
+                updateContextPhrases(backend)
+            }
             // Read next to the start: another app answers, and recording must not wait for it.
             if (liveBenchmarkSession == null && !privateTarget) launch {
                 sharedWords = SharedDictionary.forDictation(context)

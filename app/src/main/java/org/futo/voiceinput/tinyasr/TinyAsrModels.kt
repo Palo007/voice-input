@@ -10,6 +10,7 @@ import org.futo.voiceinput.recognition.TranscriptionBehavior
 object TinyAsrModels {
     const val SLOVAK_RUNTIME = "tinyasr_sk"
     const val ENGLISH_RUNTIME = "tinyasr_en"
+    val RUNTIMES = setOf(SLOVAK_RUNTIME, ENGLISH_RUNTIME)
     internal const val VOICE_DETECTOR = "silero_vad.onnx"
     private const val REVISION = "e536ec4abc61625b162a37275b9bdb6b23c1cc5d"
     private const val PAGE = "https://huggingface.co/TelegramMessenger/TinyASR"

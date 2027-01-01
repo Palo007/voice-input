@@ -14,6 +14,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -65,6 +66,7 @@ import org.futo.voiceinput.commands.FieldProfile
 import org.futo.voiceinput.commands.LastDictationMemory
 import org.futo.voiceinput.commands.VoiceCommandMappings
 import org.futo.voiceinput.commands.VoiceCommandOptions
+import org.futo.voiceinput.recognition.NearbyText
 import org.futo.voiceinput.settings.STOP_DICTATION_ON_FOCUS_LOSS
 import org.futo.voiceinput.settings.VOICE_COMMAND_MAPPINGS
 import org.futo.voiceinput.settings.VOICE_COMMANDS_DESTRUCTIVE
@@ -158,13 +160,26 @@ class VoiceInputMethodService : InputMethodService(), LifecycleOwner, SavedState
         override val compact: Boolean = true
         override fun probeKeyboardLanguage() = org.futo.voiceinput.diagnostics.KeyboardLanguageProbe
             .fromInputMethod(this@VoiceInputMethodService, currentInputEditorInfo)
-        override fun textBeforeCursor(maxChars: Int, withSelection: Boolean): CharSequence? = runCatching {
-            val before = currentInputConnection?.getTextBeforeCursor(maxChars, 0)
-            val selected = if (withSelection && before != null) currentInputConnection?.getSelectedText(0) else null
+        override fun textBeforeCursor(maxChars: Int, withSelection: Boolean): CharSequence? =
+            currentInputConnection?.let { before(it, maxChars, withSelection) }
+        override fun textAfterCursor(maxChars: Int): CharSequence? =
+            currentInputConnection?.let { after(it, maxChars) }
+        override fun nearbyTextReader(): (() -> NearbyText?)? {
+            // Taken now: later the current connection may belong to another, private field.
+            val connection = currentInputConnection ?: return null
+            return {
+                before(connection, NearbyText.MAX_BEFORE, withSelection = true)?.let {
+                    NearbyText(it.toString(), after(connection, NearbyText.MAX_AFTER)?.toString().orEmpty())
+                }
+            }
+        }
+        private fun before(connection: InputConnection, maxChars: Int, withSelection: Boolean): CharSequence? = runCatching {
+            val before = connection.getTextBeforeCursor(maxChars, 0)
+            val selected = if (withSelection && before != null) connection.getSelectedText(0) else null
             if (selected.isNullOrEmpty()) before else "$before$selected".takeLast(maxChars)
         }.getOrNull()
-        override fun textAfterCursor(maxChars: Int): CharSequence? =
-            runCatching { currentInputConnection?.getTextAfterCursor(maxChars, 0) }.getOrNull()
+        private fun after(connection: InputConnection, maxChars: Int): CharSequence? =
+            runCatching { connection.getTextAfterCursor(maxChars, 0) }.getOrNull()
         override val context: Context
             get() = this@VoiceInputMethodService
         override val lifecycleScope: LifecycleCoroutineScope

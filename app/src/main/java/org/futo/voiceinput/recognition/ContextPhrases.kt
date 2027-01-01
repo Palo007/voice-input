@@ -9,13 +9,15 @@ internal object ContextPhrases {
     private val SPACES = Regex("\\s+")
 
     /**
-     * Most useful first, because only [MAX_PHRASES] are used: what the calling app asked for, the personal
-     * dictionary, then the shared keyboard dictionary with names and abbreviations (capitals) before common words.
+     * Most useful first, because only [MAX_PHRASES] are used: what the calling app asked for, [nearby]
+     * names from the text around the cursor, the personal dictionary, then the shared keyboard dictionary with names and abbreviations (capitals) before common words.
      */
-    fun build(caller: List<String>, personalDictionary: String, sharedWords: Collection<String>): List<String> {
+    fun build(
+        caller: List<String>, personalDictionary: String, sharedWords: Collection<String>, nearby: List<String> = emptyList()
+    ): List<String> {
         val personal = personalDictionary.split(ENTRY_SEPARATOR).map { it.substringAfter("=>") }
         val (names, others) = sharedWords.partition { word -> word.any(Char::isUpperCase) }
-        return (usable(caller).take(MAX_CALLER_PHRASES) + usable(personal) + usable(names) + usable(others))
+        return (usable(caller).take(MAX_CALLER_PHRASES) + usable(nearby) + usable(personal) + usable(names) + usable(others))
             .distinct().take(MAX_PHRASES).toList()
     }
 

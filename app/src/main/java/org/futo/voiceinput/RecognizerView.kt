@@ -89,6 +89,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.futo.voiceinput.ml.RunState
 import org.futo.voiceinput.recognition.RecognitionModel
+import org.futo.voiceinput.recognition.NearbyText
 import org.futo.voiceinput.recognition.TextLanguageGuess
 import org.futo.voiceinput.settings.ENABLE_SOUND
 import org.futo.voiceinput.settings.DICTATION_LANGUAGE
@@ -692,6 +693,9 @@ abstract class RecognizerView {
 
     protected open fun textAfterCursor(maxChars: Int): CharSequence? = null
 
+    /** Reads the text around the cursor of the field that is current now; called off the main thread. Never log or store it. */
+    internal open fun nearbyTextReader(): (() -> NearbyText?)? = null
+
     private fun selectDictationLanguage(language: DictationLanguage) {
         if (dictationLanguage == null || language == dictationLanguage) return
         if (!recognizer.setDictationLanguage(language)) return
@@ -809,6 +813,8 @@ abstract class RecognizerView {
             get() = this@RecognizerView.context
         override val lifecycleScope: LifecycleCoroutineScope
             get() = this@RecognizerView.lifecycleScope
+
+        override fun nearbyTextReader() = if (this@RecognizerView.privateTarget) null else this@RecognizerView.nearbyTextReader()
 
         override fun routedModelChanged(modelName: String?) {
             presentation = presentation.copy(modelName = modelName)

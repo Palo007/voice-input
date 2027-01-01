@@ -190,6 +190,11 @@ val RETRANSCRIBE_WHOLE_RECORDING = SettingsKey(booleanPreferencesKey("retranscri
  * transcript cleanup is skipped for these dictations. Off by default.
  */
 val EDIT_BUTTONS_WHILE_DICTATING = SettingsKey(booleanPreferencesKey("edit_buttons_while_dictating"), false)
+/**
+ * TinyASR in the voice keyboard: read the text around the cursor when a dictation starts and look out for the names in
+ * it. Never in private fields, and the text is not kept. Off by default.
+ */
+val NAMES_FROM_NEARBY_TEXT = SettingsKey(booleanPreferencesKey("names_from_nearby_text"), false)
 /** Spoken punctuation and layout commands in the keyboard ("comma", "new line"). Off by default. */
 val VOICE_COMMANDS_ENABLED = SettingsKey(booleanPreferencesKey("voice_commands_enabled"), false)
 /** "delete that" and "undo dictation"; also needs VOICE_COMMANDS_ENABLED. Off by default. */

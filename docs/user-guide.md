@@ -181,6 +181,8 @@ brightness: follow system, light, dark, or black (AMOLED). Changes apply at once
 
 Use **Personal Dictionary** for predictable corrections, such as `heard phrase => preferred phrase`. Bulk paste and UTF-8 imports up to 1 MiB let you preview additions, skip duplicates, and fix invalid mappings. These are text corrections; they do not train Orukeet or supply it with recognition hints. The optional [Arabic transliteration example](examples/arabic-transliteration.txt) is an editable starting point, not enabled automatically.
 
+With a TinyASR model, turn on **Use nearby text to recognise names** on the same page to let the voice keyboard read the text around the cursor when you start dictating, so that names in it are spelled the same way. It is off by default, the text stays on the phone and is not saved, and password and private fields are never read. See the [model guide](model-guide.md#tinyasr).
+
 Turn on **Share words with FUTO Keyboard** on the same page to use Android's personal dictionary, the list FUTO Keyboard also reads and edits. A word added or deleted in one app changes in the other. Voice Input must be an enabled keyboard, because Android gives only enabled keyboards access. Dictation takes the capitals from shared words (`futo` becomes `FUTO`, `open ai` becomes `OpenAI`) but does not replace similar-sounding words; use a `heard => preferred` entry for those. Your own entries win over shared words. Shared words of one or two letters are ignored, and a name that is also a common word, such as `Will`, gets its capital everywhere; add the lowercase spelling to the shared list too to stop that.
 
 ### Suggestions while you dictate

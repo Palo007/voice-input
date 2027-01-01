@@ -193,6 +193,15 @@ on, at most 64 in total. Names with capitals go first. In our test this raised c
 names from 22 to 28 of 36 in Slovak and from 71 to 77 of 81 in English. The list stays on the
 phone, is never logged, and is empty in password and private fields.
 
+**Use nearby text to recognise names** (Settings > Personal Dictionary, off by default) adds up to 16
+names from the text around the cursor, the nearest first. The voice keyboard reads up to 1,000 characters
+before the cursor and 500 after it once, when a dictation starts. It picks words with capitals that are not
+ordinary words, such as surnames, companies and short acronyms. The text and the names are used for that one
+dictation and are not saved or logged. Password and private fields are never read. A name that is
+misspelled in the text is likely to come out misspelled again, so correct it before you dictate on. In
+a small test it helped Slovak names (7 to 12 of 15 right) and made no difference for well-known English
+names. A Slovak name may take over the ending it has in the text, for example "Hongkongu" for "Hongkong".
+
 Each model understands one language. With both downloaded, the **SK | EN** button can switch
 between them, also while you speak. Pause briefly when you tap: a word spoken right across the
 tap can be split. The
