@@ -354,7 +354,7 @@
     <string name="route_by_language_title">Pick the model by language</string>
     <string name="route_by_language_description">Shows an SK | EN button on the dictation screen. SK uses your Slovak model (if you have both Parakeet TDT V3 Slovak and TinyASR Slovak, you can choose one below); EN uses your selected model, or TinyASR English when TinyASR Slovak is selected. The voice keyboard sets the button from the last words before the cursor when they are clearly Slovak or English. Only one model is kept in memory, so the first dictation after switching between SK and EN takes a few seconds longer while the other model loads. Your selected model does not change.</string>
     <string name="slovak_model_title">Slovak model for SK</string>
-    <string name="slovak_model_description">TinyASR shows text as you speak. SK and EN can be switched during a recording only when both sides use a Parakeet model.</string>
+    <string name="slovak_model_description">TinyASR shows text as you speak. SK and EN can also be switched while you speak, unless your English model is ASR4ALL, Nemotron or Parakeet Unified.</string>
     <string name="live_text_at_pauses_title">Live text at pauses</string>
     <string name="live_text_at_pauses_description">For Parakeet TDT V3, Orukeet, Parakeet Ultra and the Slovak model. While you speak, each part that ends with a short pause is transcribed and shown, so after Stop only the last part is left. Uses more battery while recording. Each part is transcribed on its own, so words across a pause may come out slightly differently than with this off.</string>
     <string name="retranscribe_whole_recording_title">Retranscribe the whole recording at the end</string>

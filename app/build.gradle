@@ -138,6 +138,10 @@ android {
     kotlinOptions {
         jvmTarget = '1.8'
     }
+    testOptions {
+        // RecordingSession holds a Handler; its tests need no more of Android than that.
+        unitTests.returnDefaultValues = true
+    }
     lint {
         // Compose's detector crashes under this project's Kotlin/UAST versions.
         // The current lint does not load it (UnknownIssueId); keep the guard for when it does.
@@ -294,6 +298,7 @@ dependencies {
     implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.5.1'
 
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0'
     // Older Espresso uses hidden input APIs removed by newer Android versions.
     androidTestImplementation 'androidx.test.ext:junit:1.3.0'
     androidTestImplementation 'androidx.test.espresso:espresso-core:3.7.0'

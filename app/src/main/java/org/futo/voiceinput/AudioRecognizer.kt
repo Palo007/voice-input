@@ -324,8 +324,11 @@ abstract class RecordingSession {
      */
     private class OpenGroup(val segment: DecodedSegment, val end: Int, val cuts: Map<Int, String?>)
     private var openGroup: OpenGroup? = null
-    /** What the editor last accepted as live text: these segments, for the audio before [end]. Guarded by this. */
-    private class ShownText(val segments: List<DecodedSegment>, val end: Int)
+    /**
+     * What the editor last accepted as live text: these segments. [notShown] follows them; together
+     * they are the audio before [end]. Guarded by this.
+     */
+    private class ShownText(val segments: List<DecodedSegment>, val end: Int, val notShown: List<DecodedSegment> = emptyList())
     private var shownText: ShownText? = null
     /**
      * Segments the user made permanent by editing. They are never sent again, so live and final
@@ -333,11 +336,15 @@ abstract class RecordingSession {
      */
     private var frozenSegments = 0
     /**
-     * The same for a model in [StreamedLiveText.EDITABLE_RUNTIMES], which always sends its whole text: that
-     * text when the editor last accepted live text, and when the user last made it permanent. Guarded by this.
+     * The same for a model in [StreamedLiveText.EDITABLE_RUNTIMES], which always sends its whole text since
+     * [segmentStart]: that text when the editor last accepted live text, and when the user last made it
+     * permanent. Guarded by this.
      */
     private var shownStream: String? = null
     private var permanentStream = ""
+    /** The streaming model of this recording, and the sample where a switch ended its audio. Guarded by this. */
+    private class LiveStream(val backend: StreamingSpeechBackend, val language: String?) { var end: Int? = null }
+    private var liveStream: LiveStream? = null
     private var editedWhileDictating = false
     /** Editing buttons are shown for this dictation; transcript cleanup is then skipped. Written in create(). */
     @Volatile private var dictationEditing = false
@@ -361,6 +368,7 @@ abstract class RecordingSession {
         frozenSegments = 0
         shownStream = null
         permanentStream = ""
+        liveStream = null
     }
 
     @Synchronized
@@ -435,7 +443,7 @@ abstract class RecordingSession {
         if (!dictationEditing && shown == null && stream == null) return false
         if (shown != null) {
             // Text decoded since then is not in the field; its audio is decoded again.
-            decodedSegments = shown.segments
+            decodedSegments = shown.segments + shown.notShown
             segmentStart = shown.end
             openGroup = null
             shownText = null
@@ -491,13 +499,19 @@ abstract class RecordingSession {
         }
     }
 
-    /** Sends what a streaming model added after the permanent text as live text. Main thread. */
+    /** Sends the text after the permanent text as live text: [text] and what was spoken before a switch. Main thread. */
     private fun deliverStreamedText(text: String) {
-        val new = SwitchSegments.withoutLastPeriod(
-            StreamedLiveText.after(synchronized(this) { permanentStream }, text))
+        val (new, earlier) = synchronized(this) {
+            SwitchSegments.join(decodedSegments.drop(frozenSegments).map { it.text } +
+                SwitchSegments.withoutLastPeriod(StreamedLiveText.after(permanentStream, text))) to
+                ShownText(decodedSegments, segmentStart)
+        }
         // The editor may call freezeLiveText() from here; it ignores blank text, which replaces nothing.
         if (partialResult(correctWords(new)) && new.isNotBlank()) {
-            synchronized(this) { shownStream = text }
+            synchronized(this) {
+                shownStream = text
+                if (earlier.segments.isNotEmpty()) shownText = earlier
+            }
         }
     }
     protected abstract fun decodingStatus(status: RunState)
@@ -695,11 +709,13 @@ abstract class RecordingSession {
         }
     }
 
+    internal open suspend fun loadRuntime(
+        context: Context, selection: RecognitionModelSelection, callbacks: RecognitionRuntimeCallbacks
+    ): SpeechBackend = modelLifecycle.load(context, selection, callbacks)
+
     internal suspend fun loadModelInner(
         loadBackend: suspend (Context, RecognitionModelSelection, RecognitionRuntimeCallbacks) -> SpeechBackend =
-            { context, selection, callbacks ->
-                modelLifecycle.load(context, selection, callbacks)
-            }
+            ::loadRuntime
     ) {
         val loadGeneration = recognitionGeneration
         val report = diagnostics
@@ -762,7 +778,7 @@ abstract class RecordingSession {
                 throw CancellationException("Recognition was reset while the model loaded")
             }
             updateContextPhrases(loadedBackend)
-            (loadedBackend as? StreamingSpeechBackend)?.let(::startStreaming)
+            (loadedBackend as? StreamingSpeechBackend)?.let { startStreaming(it, selection.runtimeId, loadGeneration) }
             if (loadedBackend is ParakeetEngineLease) preloadOtherRoutedModel(loadGeneration)
             report?.event(DiagnosticEvent.MODEL_LOAD_FINISHED,
                 mapOf(DiagnosticMetric.DURATION_MS to SystemClock.elapsedRealtime() - loadStarted))
@@ -877,16 +893,19 @@ abstract class RecordingSession {
 
     protected open fun sharedWordsLoaded() {}
 
-    /** Live-text models replay audio from the start of a recording, so they cannot be swapped in mid-recording. */
+    /** Of the models that stream, only those whose text can be split and continued by another model. */
+    private fun switchableWhileRecording(runtimeId: String) =
+        runtimeId in StreamedLiveText.EDITABLE_RUNTIMES || !isStreamingRuntime(runtimeId.toSpeechBackendType())
+
     fun dictationLanguageSwitchableWhileRecording(): Boolean = DictationLanguage.values().all { language ->
-        routedSelection(language)?.runtimeId?.toSpeechBackendType()?.let { !isStreamingRuntime(it) } ?: true
+        routedSelection(language)?.runtimeId?.let(::switchableWhileRecording) ?: true
     }
 
     /**
      * Sets the SK | EN choice for this dictation. Call on the main thread.
      * Before recording it only changes which model will load. During recording the old engine is
      * closed and the other model starts loading at once, while the user keeps talking.
-     * Returns false when the switch is not possible now (after Stop, or a live-text model is involved).
+     * Returns false when the switch is not possible now (after Stop, or a model is not [switchableWhileRecording]).
      */
     fun setDictationLanguage(language: DictationLanguage?): Boolean {
         val next = routedSelection(language)
@@ -905,17 +924,22 @@ abstract class RecordingSession {
             routingLanguage = LanguageRouting.cleanupLanguage(routingAvailable, language)
             return true
         }
-        val previousType = previous.runtimeId.toSpeechBackendType()
-        val nextType = next.runtimeId.toSpeechBackendType()
-        if (loading && (!isRecording || isStreamingRuntime(previousType) || isStreamingRuntime(nextType))) return false
+        if (loading && !(isRecording && switchableWhileRecording(previous.runtimeId) &&
+                switchableWhileRecording(next.runtimeId))) return false
 
-        // Everything spoken before the tap stays with the model that was active then.
-        val tapSample = capturedSampleCount()
         val previousLanguage = routingLanguage
+        // Everything spoken before the tap stays with the model that was active then. A streaming model
+        // gets no audio from here on; the next one starts with what is captured since (startStreaming).
+        val tapSample = synchronized(this) {
+            sessionSelection = next
+            routingLanguage = LanguageRouting.cleanupLanguage(routingAvailable, language)
+            liveStream?.let { if (it.end == null) it.end = capturedSampleCount() }
+            streamingAudio.reset(!loading && isStreamingRuntime(next.runtimeId.toSpeechBackendType()))
+            capturedSampleCount()
+        }
         dictationLanguage = language
         commitSessionSelection(next)
         routedModelChanged(selectedModelName)
-        if (!loading) streamingAudio.reset(isStreamingRuntime(nextType))
         swapModelSession(generation, selectedManagedModel)
         if (loading) reloadRoutedModel(generation, tapSample, previousLanguage)
         return true
@@ -1001,11 +1025,50 @@ abstract class RecordingSession {
                     segmentStart = end
                     openGroup = null
                 }
-                if (showText) deliverLiveText()
+                // Text already in the field must match the new start, or a later edit would repeat it.
+                if (showText || shownText != null) deliverLiveText()
                 // Delivery may find a moved cursor and freeze less than this: decode the rest here too.
                 segmentStart >= end || generation != recognitionGeneration
             }
             if (stored) return
+        }
+    }
+
+    /**
+     * The same for a model that streamed until the tap: its text becomes segments, split where the
+     * user made it permanent. When it heard nothing, its audio goes to the next model.
+     */
+    private suspend fun endStreamBeforeSwitch(generation: Long, ended: LiveStream) {
+        val finished = try {
+            ended.backend.finishStreaming()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            if (error !is Exception && error !is OutOfMemoryError) throw error
+            Log.e("AudioRecognizer", "Ending live text failed (${DiagnosticFailure.from(error).kind})")
+            val (start, end) = synchronized(this) { segmentStart to (ended.end ?: capturedSampleCount()) }
+            transcribeOrNull(ended.backend, start, end)
+        }
+        withContext(Dispatchers.Main) {
+            synchronized(this@RecordingSession) {
+                if (generation != recognitionGeneration) return@withContext
+                val stream = StreamedLiveText.Ended(permanentStream, shownStream, finished)
+                if (stream.isBlank) return@withContext
+                val end = ended.end ?: capturedSampleCount()
+                fun segments(text: String) = listOf(DecodedSegment(text, ended.language)).filter { it.text.isNotBlank() }
+                val permanent = decodedSegments + segments(stream.permanent)
+                // An edit from here on makes only the text in the field permanent, not what came after it.
+                shownText = when {
+                    stream.shown != null -> ShownText(permanent + segments(stream.shown), end, segments(stream.afterShown))
+                    else -> shownText?.let { ShownText(it.segments, end, it.notShown + segments(stream.text)) }
+                }
+                if (stream.permanent.isNotBlank()) frozenSegments = permanent.size
+                decodedSegments = permanent + segments(stream.text)
+                segmentStart = end
+                shownStream = null
+                permanentStream = ""
+            }
+            deliverLiveText()
         }
     }
 
@@ -1032,6 +1095,8 @@ abstract class RecordingSession {
                     val (oldBackend, oldLease) = synchronized(this@RecordingSession) {
                         // A failed earlier load cancels the capture; do not load another engine for it.
                         if (generation != recognitionGeneration || stopReason == StopReason.Cancel) return@withContext
+                        // Tapped twice while loading: the load for the first tap already took this choice.
+                        if (liveStream?.end == null && liveStream?.backend === backend && backend != null) return@withContext
                         val loaded = backend.takeIf { backendGeneration == generation }
                         val lease = parakeetLease?.takeIf { it.generation == generation }
                         if (loaded != null) { backend = null; backendGeneration = -1L }
@@ -1040,7 +1105,9 @@ abstract class RecordingSession {
                     }
                     try {
                         (oldBackend ?: oldLease?.lease)?.let { old ->
-                            decodeSegmentBeforeSwitch(generation, old, tapSample, previousLanguage)
+                            val stream = synchronized(this@RecordingSession) { liveStream?.takeIf { it.backend === old } }
+                            if (stream != null) endStreamBeforeSwitch(generation, stream)
+                            else decodeSegmentBeforeSwitch(generation, old, tapSample, previousLanguage)
                         }
                     } finally {
                         // With one engine allowed it is closed before the new load. With two it stays
@@ -1269,7 +1336,7 @@ abstract class RecordingSession {
             isRecording = true
             observeMicrophone(activeRecorder, captureGeneration)
 
-            (backend as? StreamingSpeechBackend)?.let(::startStreaming)
+            (backend as? StreamingSpeechBackend)?.let { startStreaming(it, sessionSelection?.runtimeId, captureGeneration) }
 
             val canMicBeBlocked = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 (context.getSystemService(SensorPrivacyManager::class.java) as SensorPrivacyManager).supportsSensorToggle(
@@ -1611,7 +1678,8 @@ abstract class RecordingSession {
                 // Read before the backend: a tap in between then tags the piece with the old language.
                 val language = routingLanguage
                 // Null while the model loads or an SK | EN switch reloads it.
-                val groupBackend = backendForGeneration(generation) ?: continue
+                // Right after a switch it can still be the streaming model, which one thread at a time may use.
+                val groupBackend = backendForGeneration(generation)?.takeIf { it !is StreamingSpeechBackend } ?: continue
                 val (start, open, end) = synchronized(this@RecordingSession) {
                     Triple(segmentStart, openGroup, capturedSampleCount())
                 }
@@ -1672,17 +1740,29 @@ abstract class RecordingSession {
         return true
     }
 
-    private fun startStreaming(backend: StreamingSpeechBackend) {
+    @Synchronized
+    private fun startStreaming(backend: StreamingSpeechBackend, runtimeId: String?, streamGeneration: Long) {
+        if (streamGeneration != recognitionGeneration || liveStream?.backend === backend) return
+        // SK | EN was tapped while this model loaded: the next load takes over from here.
+        if (sessionSelection?.let { it.runtimeId != runtimeId } == true) return
         val report = diagnostics
-        val streamGeneration = recognitionGeneration
-        val editable = sessionSelection?.runtimeId in StreamedLiveText.EDITABLE_RUNTIMES
+        val editable = runtimeId in StreamedLiveText.EDITABLE_RUNTIMES
+        if (!streamingAudio.isEnabled()) {
+            // After a switch: this model starts behind the text so far. An edit must not go back before it.
+            if (shownText?.end != segmentStart) shownText = null
+            streamingAudio.reset(enabled = true)
+            val captured = copyCapturedSamples(segmentStart, capturedSampleCount())
+            if (captured.isNotEmpty()) streamingAudio.acceptAudio(captured)
+        }
+        liveStream = LiveStream(backend, routingLanguage)
         streamingAudio.start(
             backend = backend,
             onPartial = { result ->
                 report?.partial(result.length)
                 lifecycleScope.launch {
                     withContext(Dispatchers.Main) {
-                        if (streamGeneration == recognitionGeneration) {
+                        // Not after a switch took this model: its text is then already a segment.
+                        if (backendForGeneration(streamGeneration) === backend) {
                             if (result.isNotBlank()) liveBenchmarkSession?.milestone("firstPartial")
                             if (editable) deliverStreamedText(result) else partialResult(correctWords(result))
                         }
@@ -1814,9 +1894,14 @@ abstract class RecordingSession {
             !dictationEditing && liveBenchmarkSession == null &&
             earlierSegments.all { it.language == routingLanguage } &&
             context.getSetting(RETRANSCRIBE_WHOLE_RECORDING)
+        var streamedText: String? = null
         val finalizeRecording: suspend () -> String = if (earlierSegments.isEmpty() || runBackend is StreamingSpeechBackend) {
             val finalize = runBackend.prepareRecordingFinalization(floatSamples)
-            suspend { SwitchSegments.join(earlierSegments.map { it.text } + finalize()) }
+            suspend {
+                val last = finalize()
+                if (runBackend is StreamingSpeechBackend) streamedText = last
+                SwitchSegments.join(earlierSegments.map { it.text } + last)
+            }
         } else {
             suspend { decodeAfterLiveText(runGeneration, runBackend, sampleCount, wholeRecording) }
         }
@@ -1884,11 +1969,9 @@ abstract class RecordingSession {
                 // Read now: the user may still edit during cleanup, which makes more text permanent.
                 val (deliverText, edited) = synchronized(this@RecordingSession) {
                     when {
-                        !editedWhileDictating -> text
-                        decodedSegments.isNotEmpty() ->
-                            correctWords(SwitchSegments.join(decodedSegments.drop(frozenSegments).map { it.text }))
-                        permanentStream.isNotEmpty() -> correctWords(StreamedLiveText.after(permanentStream, rawText))
-                        else -> text
+                        !editedWhileDictating || (decodedSegments.isEmpty() && permanentStream.isEmpty()) -> text
+                        else -> correctWords(SwitchSegments.join(decodedSegments.drop(frozenSegments).map { it.text } +
+                            listOfNotNull(streamedText?.let { StreamedLiveText.after(permanentStream, it) })))
                     } to editedWhileDictating
                 }
                 // After an edit, an empty rest just ends the dictation.

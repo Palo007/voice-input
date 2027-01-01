@@ -68,9 +68,9 @@ Slovak and your selected model (for example Parakeet Ultra) for English.
    - **SK** uses your Slovak model. English cleanup (S1) is skipped.
    - **EN** uses your selected model. English cleanup runs if you turned it on.
 4. Tap SK or EN before you speak, or while you speak when both sides use a
-   Parakeet model. The model name under the
-   waveform changes to the model that will be used. Your choice is remembered
-   for when the app cannot tell the language itself.
+   Parakeet TDT or TinyASR model. What you said before the tap keeps its language.
+   The model name under the waveform changes to the model that will be used. Your
+   choice is remembered for when the app cannot tell the language itself.
 
 **The button sets itself from your text.** When the voice keyboard opens, it
 looks at the last words before the cursor. If they are clearly Slovak or

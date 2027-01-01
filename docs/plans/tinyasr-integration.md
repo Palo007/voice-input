@@ -177,6 +177,12 @@ Rounds: one review, one compile, one build, one device test per phase.
 - 2027-01-01, CET: setting **Slovak model for SK** (`SLOVAK_MODEL`, Model Options): Parakeet TDT V3 Slovak or TinyASR Slovak
   for the SK side; empty keeps the automatic choice. Built together with the editing buttons and installed (dev release).
   Unit tests: 516 run, only `ComparisonResultsTest` failed. Lint was not run.
+- 2027-01-01, CET: SK | EN can be switched during a recording with TinyASR on either side. At the tap its stream ends and
+  becomes a finished segment, and the next model starts with the audio after the tap. ASR4ALL, Nemotron and Parakeet
+  Unified stay locked while recording: splitting their text was not tested.
+  One review (Opus): two findings, both fixed with a test. Unit tests: 534 run, only `ComparisonResultsTest` failed; the 15
+  switch scenarios (fake models) passed 40 times in a row. Installed 15:29 CET (dev release). Not done: lint, device
+  instrumentation tests, a real spoken switch. Known limit: a word spoken right across the tap is split.
 - Next: the user's device checklist (section 5), then phase 3.
 
 ### Where new text starts after an edit (2027-01-01, phone, live with `low_cpu`)

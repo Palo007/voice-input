@@ -15,6 +15,20 @@ internal object StreamedLiveText {
     /** Against one wrong word = 1. Keeps a repeated phrase from matching its other occurrence. */
     private const val PENALTY_PER_MOVED_WORD = 0.5
 
+    /**
+     * The text of a stream that an SK | EN switch ended: [permanent] and [lastShown] are its whole text when the
+     * user last made it permanent and when the field last showed it; [finished] is null when the model failed.
+     */
+    class Ended(val permanent: String, lastShown: String?, finished: String?) {
+        private val whole = finished?.takeIf { it.isNotBlank() } ?: lastShown ?: permanent
+        /** Everything after [permanent]. */
+        val text = after(permanent, whole)
+        /** The part of it the field shows, and what came later. */
+        val shown = lastShown?.let { after(permanent, it) }
+        val afterShown = after(lastShown ?: permanent, whole)
+        val isBlank = whole.isBlank()
+    }
+
     /** True when every model this dictation may use has live text that an edit can make permanent. */
     fun canEdit(runtimes: List<String>, liveTextAtPauses: Boolean): Boolean = runtimes.isNotEmpty() && runtimes.all {
         it in EDITABLE_RUNTIMES || (liveTextAtPauses && it in PauseChunker.OFFLINE_PARAKEET_RUNTIMES)
