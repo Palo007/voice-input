@@ -36,7 +36,7 @@ private class TinyAsrDecoder(speech: File, voiceDetector: File, language: String
 
     override fun acceptAudio(samples: FloatArray): String = TinyAsrNative.push(opened(), samples).decodeToString()
 
-    override fun finish(): String = TinyAsrNative.finish(opened()).decodeToString()
+    override fun finish(keepLiveText: Boolean): String = TinyAsrNative.finish(opened(), keepLiveText).decodeToString()
 
     override fun transcribe(samples: FloatArray): String = TinyAsrNative.transcribe(opened(), samples).decodeToString()
 
@@ -60,7 +60,8 @@ private object TinyAsrNative {
     external fun start(handle: Long): ByteArray
     /** Returns all text so far. */
     external fun push(handle: Long, samples: FloatArray): ByteArray
-    external fun finish(handle: Long): ByteArray
+    /** The whole recording recognized again sentence by sentence, or with [keepLive] the live text. */
+    external fun finish(handle: Long, keepLive: Boolean): ByteArray
     /** A whole recording at once, more accurate than live text. */
     external fun transcribe(handle: Long, samples: FloatArray): ByteArray
     external fun setPhrases(handle: Long, phrases: ByteArray): ByteArray

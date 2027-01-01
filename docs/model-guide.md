@@ -202,6 +202,11 @@ misspelled in the text is likely to come out misspelled again, so correct it bef
 a small test it helped Slovak names (7 to 12 of 15 right) and made no difference for well-known English
 names. A Slovak name may take over the ending it has in the text, for example "Hongkongu" for "Hongkong". All measurements are in [what testing showed](testing/tinyasr-findings.md).
 
+While you speak, TinyASR also recognizes each finished sentence a second time with its full context. After Stop
+this better text replaces the live text: it has fewer wrong words, and fewer full stops where you only paused.
+So the text can still change a little when you stop. The live text stays when you edited it while
+dictating, or when the second text lacks words.
+
 Each model understands one language. With both downloaded, the **SK | EN** button can switch
 between them, also while you speak. Pause briefly when you tap: a word spoken right across the
 tap can be split. The

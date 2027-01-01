@@ -29,5 +29,7 @@ interface StreamingSpeechBackend : SpeechBackend {
         onCatchingUp: (Boolean) -> Unit = {}
     )
     fun acceptAudio(samples: FloatArray)
+    /** The user made live text of this recording permanent: [finishStreaming] must continue it, not improve it. */
+    fun keepLiveText() {}
     suspend fun finishStreaming(): String
 }

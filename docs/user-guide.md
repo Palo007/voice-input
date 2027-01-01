@@ -216,7 +216,7 @@ Open **Audio history** to find recordings by transcript preview, view and copy f
 
 Each recording has direct Play, Retranscribe, Copy text, and Delete controls. Play turns into Stop while the recording plays. **Show full transcript** appears when the preview is cut off; Copy text always copies the complete saved transcript.
 
-Recording backups are on by default with 24-hour retention, adjustable from 1 to 720 hours. Saved audio includes canceled and failed attempts so it can be recovered. Storage failures show a warning without blocking ordinary dictation. Audio uses about 1.9 MB per minute in private storage excluded from Android backup.
+Recording backups are on by default with 24-hour retention, adjustable from 1 to 720 hours. Saved audio includes canceled and failed attempts so it can be recovered. When a dictation ends without Stop, for example because you sent the message, the live text shown so far is saved with the recording. Storage failures show a warning without blocking ordinary dictation. Audio uses about 1.9 MB per minute in private storage excluded from Android backup.
 
 Delete individual entries or confirm **Clear history** to remove inactive recordings and transcripts. Active recordings and retranscriptions are protected. Turning backups off stops new saves; shortening retention removes older entries. Uninstalling the app or clearing its data removes recordings.
 

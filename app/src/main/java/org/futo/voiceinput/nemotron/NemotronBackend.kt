@@ -31,7 +31,8 @@ internal interface SherpaStreamingDecoder {
     fun reset() {}
     fun setLanguage(language: String) {}
     fun acceptAudio(samples: FloatArray): String
-    fun finish(): String
+    /** [keepLiveText]: the final text may not differ from the live text, for a decoder that could improve it. */
+    fun finish(keepLiveText: Boolean): String
     /** A whole recording at once; null when the decoder has no separate way for it. */
     fun transcribe(samples: FloatArray): String? = null
     fun setContextPhrases(phrases: List<String>) {}
@@ -56,6 +57,7 @@ class SherpaStreamingBackend internal constructor(
     private var onCatchingUp: (Boolean) -> Unit = {}
     private var catchingUp = false
     private var lastText = ""
+    @Volatile private var keepLiveText = false
     private var autoDetectLanguage = false
     override var detectedLanguage: String? = null
         private set
@@ -86,6 +88,7 @@ class SherpaStreamingBackend internal constructor(
         queuedSamples.set(0)
         catchingUp = false
         lastText = ""
+        keepLiveText = false
         // ponytail: preserve all audio in memory; add disk spooling if sustained backlog becomes a real limit.
         audio = Channel(Channel.UNLIMITED)
         worker = scope.async {
@@ -111,6 +114,8 @@ class SherpaStreamingBackend internal constructor(
             .getOrThrow()
     }
 
+    override fun keepLiveText() { keepLiveText = true }
+
     override suspend fun finishStreaming(): String {
         audio?.close()
         worker?.await()
@@ -119,7 +124,7 @@ class SherpaStreamingBackend internal constructor(
         updateCatchingUp(false)
         val decoder = decoderOrThrow()
         applyNewPhrases(decoder)
-        val result = decoder.finish().trim()
+        val result = decoder.finish(keepLiveText).trim()
         if (!autoDetectLanguage) return result
         val tag = LANGUAGE_TAG.find(result) ?: return result
         detectedLanguage = tag.groupValues[1]
@@ -211,7 +216,7 @@ internal class SherpaOnlineDecoder(modelDirectory: File, featureDim: Int = 80) :
         return recognizer.getResult(stream).text
     }
 
-    override fun finish(): String {
+    override fun finish(keepLiveText: Boolean): String {
         stream.inputFinished()
         decodeReady()
         return recognizer.getResult(stream).text
