@@ -209,7 +209,7 @@ private fun RecognitionModelCaption(modelName: String?) {
 }
 
 /**
- * SK | EN choice for language routing. Each option is a radio button for TalkBack; [enabled] false only dims it.
+ * SK | EN choice for language routing. Each option is a radio button for TalkBack; [enabled] false only dims the other one.
  * [vertical] stacks the options in a narrow column, beside the editing buttons.
  */
 @Composable
@@ -263,7 +263,7 @@ private fun DictationLanguageOptions(selected: DictationLanguage, enabled: Boole
             ) {
                 Text(label, style = Typography.labelLarge,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                    color = if (enabled) androidx.compose.ui.graphics.Color.Unspecified
+                    color = if (enabled || isSelected) androidx.compose.ui.graphics.Color.Unspecified
                         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f))
             }
         }
