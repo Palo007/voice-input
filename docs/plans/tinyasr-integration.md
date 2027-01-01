@@ -174,6 +174,9 @@ Rounds: one review, one compile, one build, one device test per phase.
   app: live, whole recording, missing file, close while recording. Lint and the debug instrumentation tests were not run.
 - 2027-01-01, CET: editing buttons and the letter keyboard work with TinyASR (`StreamedLiveText`).
   TinyASR always sends the whole text and may still change it, so the text after an edit is found by comparing words.
+- 2027-01-01, CET: setting **Slovak model for SK** (`SLOVAK_MODEL`, Model Options): Parakeet TDT V3 Slovak or TinyASR Slovak
+  for the SK side; empty keeps the automatic choice. Built together with the editing buttons and installed (dev release).
+  Unit tests: 516 run, only `ComparisonResultsTest` failed. Lint was not run.
 - Next: the user's device checklist (section 5), then phase 3.
 
 ### Where new text starts after an edit (2027-01-01, phone, live with `low_cpu`)
