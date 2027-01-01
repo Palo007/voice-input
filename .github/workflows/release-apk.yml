@@ -71,6 +71,7 @@ jobs:
         run: |
           sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
           yes | sdkmanager --licenses >/dev/null
+          rustup target add aarch64-linux-android
 
       - name: Verify Phonon package and reference transcription
         run: |
@@ -141,6 +142,7 @@ jobs:
           printf '%s\n' "$APK_LISTING" | grep -Fx 'assets/PHONON-NOTICES.txt'
           printf '%s\n' "$APK_LISTING" | grep -Fx 'lib/arm64-v8a/libwhistle_runner.so'
           printf '%s\n' "$APK_LISTING" | grep -Fx 'assets/WHISTLE-NOTICES.txt'
+          printf '%s\n' "$APK_LISTING" | grep -Fx 'assets/TINYASR-NOTICES.txt'
           unzip -p "$APK_PATH" lib/arm64-v8a/libwhistle_runner.so > "$RUNNER_TEMP/whistle-android-runner"
           echo "02a044e15489e19fa9f4f1cd1d5943d39dc0eefc08e0ba99d36279daf2351d46  $RUNNER_TEMP/whistle-android-runner" | sha256sum --check
           printf '%s\n' "$APK_LISTING" | grep -Fx 'lib/arm64-v8a/libexecutorch.so'

@@ -33,6 +33,7 @@ REQUIRED = {
     "libphonon_jni.so",
     "libs1mini.so",
     "libsherpa-onnx-jni.so",
+    "libtinyasr_jni.so",
     "libvad_jni.so",
     "libvoiceinput.so",
     "libwhistle_runner.so",
@@ -49,6 +50,7 @@ PROJECT_SYMBOLS = {
     "libvoiceinput.so",
     "libs1mini.so",
     "libphonon_jni.so",
+    "libtinyasr_jni.so",
 }
 
 

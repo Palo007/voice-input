@@ -191,6 +191,7 @@ android {
             assets.srcDir asr4allAssets.get().asFile
             jniLibs.srcDirs 'src/main/jniLibs'
             jniLibs.srcDir layout.buildDirectory.dir('generated/whistleJni').get().asFile
+            jniLibs.srcDir layout.buildDirectory.dir('generated/tinyasrJni').get().asFile
         }
 
         dev {
@@ -383,6 +384,7 @@ tasks.register('downloadParakeetModels') {
 tasks.named('preBuild') {
     dependsOn bundleAsr4all
     dependsOn 'downloadWhistleRuntime'
+    dependsOn 'buildTinyAsr'
     if (bundleParakeetModel) {
         dependsOn tasks.named('downloadParakeetModels')
     }
@@ -398,6 +400,32 @@ tasks.register('downloadWhistleRuntime') {
         fetchVerified(target,
             'https://huggingface.co/Cactus-Compute/needle3/resolve/d6c7d6a2e9655505e0f8e23339356dd1705900eb/android-arm64/needle',
             '02a044e15489e19fa9f4f1cd1d5943d39dc0eefc08e0ba99d36279daf2351d46')
+    }
+}
+
+tasks.register('buildTinyAsr', Exec) {
+    description = 'Compile the TinyASR library (needs Rust with the aarch64-linux-android target)'
+    def crate = file('src/main/rust/tinyasr_jni')
+    def targetDir = layout.buildDirectory.dir('tinyasr').get().asFile
+    def destination = layout.buildDirectory.file('generated/tinyasrJni/arm64-v8a/libtinyasr_jni.so').get().asFile
+    def clang = 'bin/aarch64-linux-android26-clang' + (System.getProperty('os.name').startsWith('Windows') ? '.cmd' : '')
+    def toolchains = new File(android.sdkDirectory, "ndk/${android.ndkVersion}/toolchains/llvm/prebuilt")
+    // Android Studio often starts without Rust on the PATH.
+    def installedCargo = new File(System.getProperty('user.home'), '.cargo/bin/cargo' + (clang.endsWith('.cmd') ? '.exe' : ''))
+    inputs.files(fileTree(crate) { exclude 'target' })
+    inputs.property 'ndk', android.ndkVersion
+    outputs.file destination
+    workingDir crate
+    environment 'CARGO_TARGET_DIR', targetDir.path
+    commandLine installedCargo.exists() ? installedCargo.path : 'cargo', 'build', '--release', '--locked', '--target', 'aarch64-linux-android'
+    doFirst {
+        def linker = toolchains.listFiles()?.collect { new File(it, clang) }?.find { it.exists() }
+        if (linker == null) throw new GradleException("Android NDK compiler not found in ${toolchains}")
+        environment 'CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER', linker.path
+    }
+    doLast {
+        destination.parentFile.mkdirs()
+        destination.bytes = new File(targetDir, 'aarch64-linux-android/release/libtinyasr_jni.so').bytes
     }
 }
 
