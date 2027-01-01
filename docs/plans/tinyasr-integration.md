@@ -188,9 +188,10 @@ Rounds: one review, one compile, one build, one device test per phase.
   Dictionary, off by default). `NearbyNames` picks at most 16 names with capitals. Unlike planned, unknown words in small
   letters are left out, because they are more often typing mistakes. The text is read off the main thread, and an answer
   that takes longer than 0.5 s is ignored, because it may already contain dictated text.
-  One review (Opus): two findings (reading blocked the main thread, length limits not enforced), both fixed. Unit tests: 548
+  One review (Opus): two findings (reading blocked the main thread, length limits not enforced), both fixed. Unit tests: 547
   run, only `ComparisonResultsTest` failed, 3 skipped. Full lint: no errors. Not done: device instrumentation tests, a real
   spoken test in the keyboard.
+- 2027-01-01, CET: released as 1.10.0. All findings are collected in [tinyasr-findings.md](../testing/tinyasr-findings.md).
 
 ### Names from nearby text (2027-01-01, phone, whole recordings, score 1.3)
 

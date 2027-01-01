@@ -200,7 +200,7 @@ ordinary words, such as surnames, companies and short acronyms. The text and the
 dictation and are not saved or logged. Password and private fields are never read. A name that is
 misspelled in the text is likely to come out misspelled again, so correct it before you dictate on. In
 a small test it helped Slovak names (7 to 12 of 15 right) and made no difference for well-known English
-names. A Slovak name may take over the ending it has in the text, for example "Hongkongu" for "Hongkong".
+names. A Slovak name may take over the ending it has in the text, for example "Hongkongu" for "Hongkong". All measurements are in [what testing showed](testing/tinyasr-findings.md).
 
 Each model understands one language. With both downloaded, the **SK | EN** button can switch
 between them, also while you speak. Pause briefly when you tap: a word spoken right across the
