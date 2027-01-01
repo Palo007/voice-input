@@ -12,6 +12,12 @@ class ContextPhrasesTest {
     )
 
     @Test
+    fun namesFromNearbyTextComeBeforeTheDictionaries() = assertEquals(
+        listOf("Caller", "Zbynek", "Mine", "Shared"),
+        ContextPhrases.build(listOf("Caller"), "Mine", listOf("Shared"), nearby = listOf("Zbynek"))
+    )
+
+    @Test
     fun skipsWhatCannotBeHeardAsAName() = assertEquals(
         listOf("ok"),
         ContextPhrases.build(listOf("", "a", "12", "x".repeat(49), "ok"), ", =>\n", emptyList())

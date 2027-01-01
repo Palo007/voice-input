@@ -184,7 +184,31 @@ Rounds: one review, one compile, one build, one device test per phase.
   switch scenarios (fake models) passed 40 times in a row. Installed 15:29 CET (dev release). Not done: lint, device
   instrumentation tests, a real spoken switch. Known limit: a word spoken right across the tap is split.
 - 2027-01-01, CET: the user tried the switch while speaking and it works. Released as 1.9.0. Full lint: no errors.
-- Next: the user's device checklist (section 5), then phase 3.
+- 2027-01-01, CET: phase 3 written: setting **Use nearby text to recognise names** (`NAMES_FROM_NEARBY_TEXT`, Personal
+  Dictionary, off by default). `NearbyNames` picks at most 16 names with capitals. Unlike planned, unknown words in small
+  letters are left out, because they are more often typing mistakes. The text is read off the main thread, and an answer
+  that takes longer than 0.5 s is ignored, because it may already contain dictated text.
+  One review (Opus): two findings (reading blocked the main thread, length limits not enforced), both fixed. Unit tests: 547
+  run, only `ComparisonResultsTest` failed, 3 skipped. Full lint: no errors. Not done: device instrumentation tests, a real
+  spoken test in the keyboard.
+- 2027-01-01, CET: released as 1.10.0. All findings are collected in [tinyasr-findings.md](../testing/tinyasr-findings.md).
+
+### Names from nearby text (2027-01-01, phone, whole recordings, score 1.3)
+
+`NearbyNames` read about 1,000 characters of the reference texts, and its names were used for all 60 clips of the language.
+Two such lists per language, the ones with the most names for Slovak and two of the longest for English.
+
+| List | Names right, without / with | Wrongly added, without / with | WER, without / with |
+|---|---|---|---|
+| Slovak, 6 names | 2 / 5 of 7 | 0 / 0 | 5.3 / 5.1 % |
+| Slovak, 8 names | 5 / 7 of 8 | 0 / 2 | 5.3 / 5.2 % |
+| English, 13 names | 12 / 12 of 13 | 1 / 1 | 6.3 / 6.5 % |
+| English, 12 names | 9 / 9 of 12 | 0 / 0 | 6.3 / 6.7 % |
+
+- Both wrong Slovak words are an ending: the text had "Hongkongu", so "Hongkong" was written with that ending too.
+- English gained nothing with these mostly well-known names. Its few extra errors are mostly the same with both lists, so
+  they come from using a list at all.
+- The sample is small: one or two words decide each row.
 
 ### Where new text starts after an edit (2027-01-01, phone, live with `low_cpu`)
 

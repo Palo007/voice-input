@@ -122,6 +122,18 @@ internal class WordList(private val text: String) {
         return letters.indices.firstOrNull { keyStarts[it + 1] - keyStarts[it] == key.size && startsWith(key, keyStarts[it]) }?.let(::word)
     }
 
+    /** Whether [word] is in the list without capitals; with [anyAccents] also when only accents or similar letters differ. */
+    fun hasUncapitalized(word: String, anyAccents: Boolean): Boolean {
+        val key = WordKey.of(word).toCharArray()
+        if (key.isEmpty()) return false
+        val bits = letterBits(key, 0, key.size)
+        val plain = word.lowercase().replace('’', '\'')
+        return letters.indices.any { index ->
+            letters[index] == bits && keyStarts[index + 1] - keyStarts[index] == key.size && startsWith(key, keyStarts[index]) &&
+                word(index).let { own -> if (anyAccents) own.none(Char::isUpperCase) else own == plain }
+        }
+    }
+
     private fun startsWith(key: CharArray, from: Int): Boolean {
         for (i in key.indices) if (keys[from + i] != key[i]) return false
         return true

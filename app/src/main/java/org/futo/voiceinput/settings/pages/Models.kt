@@ -62,6 +62,7 @@ import org.futo.voiceinput.downloader.startRecognitionModelDownloadActivity
 import org.futo.voiceinput.settings.ENABLE_MULTILINGUAL
 import org.futo.voiceinput.settings.ENGLISH_MODEL_INDEX
 import org.futo.voiceinput.settings.MULTILINGUAL_MODEL_INDEX
+import org.futo.voiceinput.settings.NAMES_FROM_NEARBY_TEXT
 import org.futo.voiceinput.settings.SLOVAK_MODEL
 import org.futo.voiceinput.settings.SPEECH_BACKEND
 import org.futo.voiceinput.settings.SettingRadio
@@ -552,6 +553,11 @@ fun PersonalDictionaryScreen(navController: NavHostController = rememberNavContr
     ScrollableList {
         ScreenTitle(stringResource(R.string.personal_dictionary), showBack = true, navController = navController)
         PersonalDictionaryEditor(disabled = false, showTitle = false)
+        SettingToggleDataStoreItem(
+            title = stringResource(R.string.nearby_names_title),
+            dataStoreItem = useDataStore(NAMES_FROM_NEARBY_TEXT),
+            subtitle = stringResource(R.string.nearby_names_subtitle)
+        )
         SharedDictionarySection()
     }
 }

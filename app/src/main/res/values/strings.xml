@@ -292,6 +292,8 @@
     <string name="dictionary_invalid_utf8">This file is not valid UTF-8 text. Save it as a UTF-8 .txt file and try again.</string>
     <string name="dictionary_too_large">The dictionary import is too large. Use at most 1 MiB of text.</string>
     <string name="dictionary_import_failed">Could not read this file. Choose an accessible plain-text .txt file and try again.</string>
+    <string name="nearby_names_title">Use nearby text to recognise names</string>
+    <string name="nearby_names_subtitle">When you start dictating with the voice keyboard and TinyASR, reads the text around the cursor and looks out for the names in it. The text stays on this phone and is not saved. Password and private fields are never read.</string>
     <string name="shared_dictionary_title">Share words with FUTO Keyboard</string>
     <string name="shared_dictionary_subtitle">Uses Android\'s personal dictionary, the list FUTO Keyboard also uses. Dictation takes the capitals from these words. With Editing buttons while dictating on, the voice keyboard suggests them and common Slovak and English words above the buttons. Other enabled keyboards can read them too.</string>
     <string name="shared_dictionary_enable_keyboard">Android only lets enabled keyboards use this list. Turn on Voice Input in the keyboard settings, then come back.</string>
