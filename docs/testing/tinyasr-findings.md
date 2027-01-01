@@ -1,6 +1,6 @@
 # TinyASR: what testing showed
 
-Findings from adding TinyASR to this fork (versions 1.9.0 and 1.10.0), measured on 2027-01-01 on one
+Findings from adding TinyASR to this fork (versions 1.9.0 to 1.11.0), measured on 2027-01-01 on one
 phone. How to use the models is in the [model guide](../model-guide.md#tinyasr); the design and the
 full log are in the [integration plan](../plans/tinyasr-integration.md).
 
@@ -32,7 +32,7 @@ on all 60 clips, TinyASR made 5.3 % word errors in Slovak and 6.4 % in English.
 - It needs 110 to 131 MB of memory and loads in about 0.3 seconds.
 - The phone's small cores are too slow for it, so it runs on the faster ones.
 
-## A second pass for the final text (after 1.10.0)
+## A second pass for the final text (new in 1.11.0)
 
 Live text has to be decided at once, so TinyASR often ended a sentence where the speaker only paused. Now every finished
 sentence is also recognized a second time with its full context, and after Stop that text replaces the live text.

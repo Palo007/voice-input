@@ -6,7 +6,7 @@ This is [Palo007's fork](https://github.com/Palo007/voice-input) of
 [Today20092/voice-input](https://github.com/Today20092/voice-input), which is itself a fork of
 [FUTO Voice Input](https://github.com/futo-org/voice-input). It adds the changes below on
 top of that work. They were developed with AI assistance and tested by hand on a phone.
-Current version: **1.10.0**. Get the APK from the
+Current version: **1.11.0**. Get the APK from the
 [Releases page](https://github.com/Palo007/voice-input/releases/latest).
 
 **Models and languages** (issue #52)
@@ -27,6 +27,11 @@ Current version: **1.10.0**. Get the APK from the
 - Dictation goes on at the new cursor after you move the cursor or edit the field
   while recording (1.5.2).
 - Editing bar rearranged beside the SK and EN buttons (1.5.1).
+
+**1.11.0**
+- TinyASR: a better final text. Each finished sentence is recognized a second time, which gives fewer
+  wrong words and fewer full stops where you only paused.
+- Audio history keeps the live text when a dictation ends without Stop, for example because you sent the message.
 
 **1.10.0**
 - **Use nearby text to recognise names** (off by default): with TinyASR, the voice keyboard reads the
@@ -84,7 +89,7 @@ Per-version details are in [docs/releases](docs/releases/) (see
 [1.5.0](docs/releases/v1.5.0.md), [1.5.1](docs/releases/v1.5.1.md),
 [1.5.2](docs/releases/v1.5.2.md), [1.6.0](docs/releases/v1.6.0.md),
 [1.7.0](docs/releases/v1.7.0.md), [1.8.0](docs/releases/v1.8.0.md),
-[1.9.0](docs/releases/v1.9.0.md) and [1.10.0](docs/releases/v1.10.0.md)). The original README of this project follows.
+[1.9.0](docs/releases/v1.9.0.md), [1.10.0](docs/releases/v1.10.0.md) and [1.11.0](docs/releases/v1.11.0.md)). The original README of this project follows.
 
 ---
 
