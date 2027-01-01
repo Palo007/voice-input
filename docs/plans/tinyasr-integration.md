@@ -183,6 +183,7 @@ Rounds: one review, one compile, one build, one device test per phase.
   One review (Opus): two findings, both fixed with a test. Unit tests: 534 run, only `ComparisonResultsTest` failed; the 15
   switch scenarios (fake models) passed 40 times in a row. Installed 15:29 CET (dev release). Not done: lint, device
   instrumentation tests, a real spoken switch. Known limit: a word spoken right across the tap is split.
+- 2027-01-01, CET: the user tried the switch while speaking and it works. Released as 1.9.0. Full lint: no errors.
 - Next: the user's device checklist (section 5), then phase 3.
 
 ### Where new text starts after an edit (2027-01-01, phone, live with `low_cpu`)
@@ -201,7 +202,7 @@ compared with the best possible cut.
   sentence again with more audio, so alone they are useless.
 - The full stop at the end of live text was wrong in 788 of 1036 states, so it is hidden, as for Parakeet.
 
-### Phase 0 results (2027-01-01, user's phone 2511FPC34G): GO
+### Phase 0 results (2027-01-01, user's phone): GO
 
 Public FLEURS test clips, not the user's own speech (the installed app is a release build, so its recordings are not readable).
 Same 30 clips per language for the comparison; Parakeet input level-boosted like the app does.

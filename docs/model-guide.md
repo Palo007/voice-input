@@ -194,7 +194,8 @@ names from 22 to 28 of 36 in Slovak and from 71 to 77 of 81 in English. The list
 phone, is never logged, and is empty in password and private fields.
 
 Each model understands one language. With both downloaded, the **SK | EN** button can switch
-between them before a recording, not during one. The
+between them, also while you speak. Pause briefly when you tap: a word spoken right across the
+tap can be split. The
 [editing buttons](#editing-buttons-while-dictating) work with both. While you speak, the full stop
 at the very end of the live text is hidden, because it often comes only from a pause. If you edit there, type it with the "." button.
 

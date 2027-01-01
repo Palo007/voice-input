@@ -6,7 +6,7 @@ This is [Palo007's fork](https://github.com/Palo007/voice-input) of
 [Today20092/voice-input](https://github.com/Today20092/voice-input), which is itself a fork of
 [FUTO Voice Input](https://github.com/futo-org/voice-input). It adds the changes below on
 top of that work. They were developed with AI assistance and tested by hand on a phone.
-Current version: **1.8.0**. Get the APK from the
+Current version: **1.9.0**. Get the APK from the
 [Releases page](https://github.com/Palo007/voice-input/releases/latest).
 
 **Models and languages** (issue #52)
@@ -27,6 +27,12 @@ Current version: **1.8.0**. Get the APK from the
 - Dictation goes on at the new cursor after you move the cursor or edit the field
   while recording (1.5.2).
 - Editing bar rearranged beside the SK and EN buttons (1.5.1).
+
+**1.9.0**
+- TinyASR Slovak and TinyASR English: very small models from Telegram (about 35 MB each) that
+  show text while you speak and look out for the names in your dictionaries.
+- **Slovak model for SK**: choose Parakeet TDT V3 Slovak or TinyASR Slovak for the SK button.
+- SK | EN can be switched, and the editing buttons used, while you dictate with TinyASR.
 
 **1.8.0**
 - Suggestions while you dictate: a row you can swipe, for the last word or one you tap or
@@ -72,7 +78,8 @@ Current version: **1.8.0**. Get the APK from the
 Per-version details are in [docs/releases](docs/releases/) (see
 [1.5.0](docs/releases/v1.5.0.md), [1.5.1](docs/releases/v1.5.1.md),
 [1.5.2](docs/releases/v1.5.2.md), [1.6.0](docs/releases/v1.6.0.md),
-[1.7.0](docs/releases/v1.7.0.md) and [1.8.0](docs/releases/v1.8.0.md)). The original README of this project follows.
+[1.7.0](docs/releases/v1.7.0.md), [1.8.0](docs/releases/v1.8.0.md) and
+[1.9.0](docs/releases/v1.9.0.md)). The original README of this project follows.
 
 ---
 
