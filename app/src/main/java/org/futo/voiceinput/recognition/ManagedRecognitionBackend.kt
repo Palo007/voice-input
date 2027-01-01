@@ -9,6 +9,8 @@ import org.futo.voiceinput.nemotron.nemotronModelDirectory
 import org.futo.voiceinput.nemotron.toNemotronProfile
 import org.futo.voiceinput.parakeet.OFFLINE_PARAKEET_BACKENDS
 import org.futo.voiceinput.parakeet.parakeetUnifiedBackend
+import org.futo.voiceinput.tinyasr.TinyAsrModels
+import org.futo.voiceinput.tinyasr.tinyAsrBackend
 
 internal fun RecognitionModel.selection() = RecognitionModelSelection(runtimeId, variantId)
 
@@ -29,5 +31,7 @@ internal fun managedRecognitionBackend(
         languageOverride = languageOverride
     )
     "asr4all" -> asr4allBackend(context, selection.variantId ?: "m")
+    "tinyasr_sk" -> tinyAsrBackend(context, TinyAsrModels.slovak)
+    "tinyasr_en" -> tinyAsrBackend(context, TinyAsrModels.english)
     else -> error("Unsupported recognition runtime")
 }

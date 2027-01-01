@@ -510,24 +510,23 @@ fun ModelsScreen(
     }
 }
 
-/** "Pick the model by language": usable only while the Slovak model is installed. */
+/** "Pick the model by language": usable only while both languages have a model. */
 @Composable
 private fun LanguageRoutingSetting() {
     val context = LocalContext.current
     val revision = observeModelReadinessChanges()
-    val slovakInstalled = remember(revision) {
-        runCatching {
-            RecognitionModelLifecycle.create(context.filesDir, BuildConfig.BUNDLE_PARAKEET_MODEL)
-                .readiness(RecognitionModelSelection(runtimeId = LanguageRouting.SLOVAK_RUNTIME))?.isReady == true
-        }.getOrDefault(false)
+    val (selected, _) = useDataStore(SPEECH_BACKEND)
+    val installed = remember(revision) {
+        RecognitionModelLifecycle.create(context.filesDir, BuildConfig.BUNDLE_PARAKEET_MODEL).installedRoutes()
     }
+    val available = LanguageRouting.isAvailable(selected, installed)
     val item = useDataStore(ROUTE_BY_LANGUAGE)
     SettingToggleDataStoreItem(
         title = stringResource(R.string.route_by_language_title),
         dataStoreItem = item,
-        subtitle = stringResource(if (slovakInstalled) R.string.route_by_language_description
+        subtitle = stringResource(if (available) R.string.route_by_language_description
             else R.string.route_by_language_needs_slovak),
-        disabled = !slovakInstalled
+        disabled = !available
     )
 }
 

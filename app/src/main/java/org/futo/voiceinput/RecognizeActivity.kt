@@ -132,6 +132,10 @@ class RecognizeActivity : ComponentActivity() {
             get() = this@RecognizeActivity.lifecycleScope
 
         override val hostVisible: Boolean get() = !stopped
+        // Another app fills this list, so it can hold anything.
+        override val callerPhrases: List<String>
+            get() = (intent.getStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS) as List<*>?)
+                .orEmpty().filterIsInstance<String>()
 
         override fun setContent(content: @Composable () -> Unit) {
             this@RecognizeActivity.setContent { content() }

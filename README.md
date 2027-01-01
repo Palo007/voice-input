@@ -161,6 +161,7 @@ ordinary dictation; fixed-audio timings do not measure live update latency.
 | Live English text with built-in cleanup | ASR4ALL Small, Medium or Large |
 | Live multilingual text | Nemotron 3.5 Multilingual |
 | Experimental final-only English recognition | Phonon 2 (186.6 MB download; separate CPU runtime) |
+| Very small live Slovak or English model that looks out for the names in your dictionary | TinyASR Slovak or TinyASR English (about 35 MB download each) |
 | Very small multilingual download to test | Whistle (16.9 MB; final-only, seven languages) |
 | Arabic dictation | Cohere Transcribe with Arabic selected |
 | Optional legacy fallback or comparison | Whisper English; multilingual Whisper for broader language needs |

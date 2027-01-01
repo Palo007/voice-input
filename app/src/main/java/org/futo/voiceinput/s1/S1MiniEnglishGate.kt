@@ -18,6 +18,7 @@ object S1MiniEnglishGate {
         return when (backend) {
             SpeechBackendType.Phonon,
             SpeechBackendType.Asr4all,
+            SpeechBackendType.TinyAsrEnglish,
             SpeechBackendType.Orukeet,
             SpeechBackendType.ParakeetUltra,
             SpeechBackendType.Parakeet,
@@ -29,6 +30,7 @@ object S1MiniEnglishGate {
             // Cohere always supplies its selected language. Do not assume English if absent.
             SpeechBackendType.Cohere -> false
             SpeechBackendType.Whistle -> false
+            SpeechBackendType.TinyAsrSlovak -> false
             SpeechBackendType.ParakeetRedux -> false
             // Slovak-tuned, so English cleanup is not applied unless English is detected or forced.
             SpeechBackendType.ParakeetSlovak -> false

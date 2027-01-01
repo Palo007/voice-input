@@ -48,6 +48,7 @@ for pinned sources, timings and test limits.
 | Everyday dictation in a supported European language | Orukeet | Parakeet TDT V3 |
 | Live English text with a lighter model | ASR4ALL Small | Nemotron English |
 | Live English text with built-in formatting | ASR4ALL Small | ASR4ALL Medium or Large if your phone handles them well |
+| Live Slovak text, or a very small live model | TinyASR Slovak or TinyASR English | Parakeet TDT V3 Slovak for final-only Slovak; ASR4ALL for live English |
 | A very small multilingual download | Whistle, experimental | Check first-run speed on your phone; it reloads each recording |
 | Live multilingual text | Nemotron 3.5 Multilingual | Orukeet if final-only text is acceptable |
 | Arabic dictation | Cohere Transcribe with Arabic selected | Whisper multilingual |
@@ -66,6 +67,7 @@ These are the options exposed by this app, not every capability of the upstream 
 | **ASR4ALL Small** | English | Live | Smallest ASR4ALL option, with built-in PCEC punctuation, capitalization and small corrections. S1-mini is skipped. | [FUTO Small](https://huggingface.co/futo-org/asr4all-s) |
 | **ASR4ALL Medium · included default** | English | Live | Included in this branch for immediate English dictation, with built-in punctuation and capitalization. Uses more storage and processing than Small. | [FUTO Medium](https://huggingface.co/futo-org/asr4all-m) |
 | **ASR4ALL Large** | English | Live | Largest ASR4ALL option with PCEC; compare accuracy gains against the extra resource use. | [FUTO Large](https://huggingface.co/futo-org/asr4all-l) |
+| **TinyASR Slovak** / **TinyASR English** | Slovak / English, one per download | Live | Very small models from Telegram that look out for the names in your dictionaries. Each understands only its own language. On 30 public test clips per language on one phone, TinyASR Slovak made fewer word errors than Parakeet TDT V3 Slovak (5.1 % and 9.0 %), and TinyASR English made more than Parakeet Ultra (6.3 % and 4.7 %). | [Telegram](https://huggingface.co/TelegramMessenger/TinyASR) |
 | **Whistle, experimental** | English, German, French, Spanish, Italian, Dutch, Polish; auto-detect | After Stop | Very small download; separate CPU worker loads for every recording. Live text and manual language selection are not exposed by this app. | [Cactus Compute](https://huggingface.co/Cactus-Compute/whistle) |
 | **Phonon 2, experimental** | English | After Stop | Punctuation and capitalization; separate CPU runtime. Android performance varies and has no controlled ranking here. | [Fermion Research](https://www.fermionresearch.com/models/phonon-2/) · [app package/runtime](https://huggingface.co/eschmidbauer/phonon-2-c) |
 | **Parakeet Redux** | 25 European languages | After Stop | Compact packed ternary CPU model, about 213 MB. Android speed is unmeasured; publisher results show a noise-accuracy trade-off. | [Moondream](https://huggingface.co/moondream/parakeet-redux) · [packed GGUF](https://huggingface.co/mudler/parakeet-cpp-gguf) |
@@ -96,6 +98,8 @@ unknown means no comparable measurement is available, not zero usage.
 | ASR4ALL Small | 38.6 | 38.6 | 273 MiB sampled app/test PSS on one S25 Ultra fixture |
 | ASR4ALL Medium | Included in this branch | 72.5 in the APK plus a recoverable private cache | 324 MiB on the same fixture |
 | ASR4ALL Large | 123.1 | 123.1 | 422 MiB on the same fixture |
+| TinyASR Slovak | 33.8 | 41.9 | 115-121 MB peak in a stand-alone test on one phone |
+| TinyASR English | 35.3 | 40.5 | 109 MB peak in the same test |
 | Whistle | 16.9 | 16.9 | Unknown; comparison excludes its separate worker |
 | Phonon 2 | 186.6 | 255.4 | Unknown; measure sampled app RAM on your device |
 | Orukeet | 486.8 | 671.6 | Unknown across devices; use Model comparison |
@@ -174,6 +178,22 @@ Model Options has an **Editing buttons while dictating** setting, off by default
 - **Latin letters only**, on by default, applies to the Parakeet models. Parakeet Ultra and the Slovak model sometimes write a few English words in Cyrillic letters, such as "стопс" for "stops". This setting spells them in Latin letters, with Slovak letters (č, š, ž) for the Slovak model. Turn it off if you dictate Russian, Ukrainian or Bulgarian.
 
 ## Model downloads
+
+### TinyASR
+
+TinyASR is a small speech recognizer from Telegram (Apache 2.0). The app compiles its
+[open source library](https://github.com/dkaraush/tinyasr) at a pinned revision and downloads
+SHA-256-checked model files, packed with gzip, from Hugging Face. It runs offline with two CPU
+threads and is released after each recording.
+
+Before and during a recording the app tells TinyASR which names to expect: words the calling app
+sends with its request, your personal dictionary, and the shared keyboard dictionary when that is
+on, at most 64 in total. Names with capitals go first. In our test this raised correctly written
+names from 22 to 28 of 36 in Slovak and from 71 to 77 of 81 in English. The list stays on the
+phone, is never logged, and is empty in password and private fields.
+
+Each model understands one language. With both downloaded, the **SK | EN** button can switch
+between them before a recording, not during one.
 
 ### Whistle experimental option
 

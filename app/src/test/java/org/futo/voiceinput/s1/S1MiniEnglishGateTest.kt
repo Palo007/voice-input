@@ -21,7 +21,7 @@ class S1MiniEnglishGateTest {
     fun legacyBackendsAllowEnglishDictationWithoutLanguageMetadata() {
         SpeechBackendType.entries.filter {
             it != SpeechBackendType.Cohere && it != SpeechBackendType.ParakeetRedux && it != SpeechBackendType.Whistle &&
-                it != SpeechBackendType.ParakeetSlovak
+                it != SpeechBackendType.ParakeetSlovak && it != SpeechBackendType.TinyAsrSlovak
         }.forEach { backend ->
             assertTrue(backend.id, established(backend))
             assertTrue(backend.id, established(backend, detected = ""))

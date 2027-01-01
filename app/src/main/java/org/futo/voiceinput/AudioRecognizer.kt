@@ -48,6 +48,8 @@ import org.futo.voiceinput.history.audioHistory
 import org.futo.voiceinput.s1.S1MiniDiagnostics
 import org.futo.voiceinput.s1.S1MiniTranscriptCapture
 import org.futo.voiceinput.s1.S1MiniTranscriptDelivery
+import org.futo.voiceinput.settings.DICTATION_LANGUAGE
+import org.futo.voiceinput.tinyasr.TinyAsrModels
 import org.futo.voiceinput.settings.S1_MINI_TRANSCRIPT_DIAGNOSTICS
 import org.futo.voiceinput.settings.AUDIO_HISTORY_ENABLED
 import org.futo.voiceinput.settings.AUDIO_HISTORY_RETENTION_HOURS
@@ -68,12 +70,14 @@ import org.futo.voiceinput.settings.EDIT_BUTTONS_WHILE_DICTATING
 import org.futo.voiceinput.settings.SpeechBackendType
 import org.futo.voiceinput.settings.getSetting
 import org.futo.voiceinput.parakeet.ParakeetEngineLease
+import org.futo.voiceinput.backend.ContextBiasing
 import org.futo.voiceinput.backend.SpeechBackend
 import org.futo.voiceinput.backend.StreamingSpeechBackend
 import org.futo.voiceinput.backend.prepareRecordingFinalization
 import org.futo.voiceinput.recognition.RecognitionModel
 import org.futo.voiceinput.recognition.RecognitionModelLifecycle
 import org.futo.voiceinput.recognition.RecognitionModelSelection
+import org.futo.voiceinput.recognition.ContextPhrases
 import org.futo.voiceinput.recognition.DictationLanguage
 import org.futo.voiceinput.recognition.LanguageRouting
 import org.futo.voiceinput.recognition.SwitchSegments
@@ -438,7 +442,20 @@ abstract class RecordingSession {
         if (privateTarget) return
         val generation = recognitionGeneration
         val words = SharedDictionary.forDictation(context)
-        if (generation == recognitionGeneration) sharedWords = words
+        if (generation == recognitionGeneration) {
+            sharedWords = words
+            updateContextPhrases(backend)
+        }
+    }
+
+    /** Words the calling app expects (RecognizerIntent.EXTRA_BIASING_STRINGS). */
+    @Volatile var callerPhrases: List<String> = emptyList()
+
+    /** Gives [target] the names to look out for; none in private fields and model comparison. */
+    @Synchronized private fun updateContextPhrases(target: SpeechBackend?) {
+        if (target !is ContextBiasing) return
+        target.setContextPhrases(if (privateTarget || liveBenchmarkSession != null) emptyList()
+            else ContextPhrases.build(callerPhrases, personalVocabulary, sharedWords.words))
     }
 
     private fun correctWords(text: String): String =
@@ -719,6 +736,7 @@ abstract class RecordingSession {
                 releaseKeepingWarm(loadedBackend)
                 throw CancellationException("Recognition was reset while the model loaded")
             }
+            updateContextPhrases(loadedBackend)
             (loadedBackend as? StreamingSpeechBackend)?.let(::startStreaming)
             if (loadedBackend is ParakeetEngineLease) preloadOtherRoutedModel(loadGeneration)
             report?.event(DiagnosticEvent.MODEL_LOAD_FINISHED,
@@ -760,10 +778,12 @@ abstract class RecordingSession {
     @Volatile private var dictationLanguage: DictationLanguage? = null
     /** The saved model choice, read once per dictation in create(). */
     @Volatile private var baseSelection: RecognitionModelSelection? = null
-    /** The model used for this dictation: [baseSelection] or the Slovak model. Null until create() commits it. */
+    /** The model used for this dictation: [baseSelection] or the routed one. Null until create() commits it. */
     @Volatile private var sessionSelection: RecognitionModelSelection? = null
-    /** ROUTE_BY_LANGUAGE is on and the Slovak model is installed (never during model comparison). */
+    /** ROUTE_BY_LANGUAGE is on and both languages have a model (never during model comparison). */
     @Volatile private var routingAvailable = false
+    /** Models the button may use, read together with [routingAvailable]. */
+    @Volatile private var installedRoutes: Set<String> = emptySet()
     /** "sk" or "en" for the S1 gate while routing is active. Whisper's forcedLanguage stays separate. */
     @Volatile private var routingLanguage: String? = null
     /** Runtimes the button may switch to in this dictation (installed); null until create() has checked. */
@@ -774,7 +794,7 @@ abstract class RecordingSession {
 
     private fun routedSelection(language: DictationLanguage?): RecognitionModelSelection? {
         val base = baseSelection ?: return null
-        val runtime = LanguageRouting.routeRuntime(base.runtimeId, routingAvailable, language)
+        val runtime = LanguageRouting.routeRuntime(base.runtimeId, routingAvailable, language, installedRoutes)
         return if (runtime == base.runtimeId) base else RecognitionModelSelection(runtimeId = runtime)
     }
 
@@ -806,17 +826,27 @@ abstract class RecordingSession {
     private fun isStreamingRuntime(backendType: SpeechBackendType) =
         backendType == SpeechBackendType.ParakeetUnified ||
             backendType == SpeechBackendType.Nemotron ||
-            backendType == SpeechBackendType.Asr4all
+            backendType == SpeechBackendType.Asr4all ||
+            backendType == SpeechBackendType.TinyAsrSlovak ||
+            backendType == SpeechBackendType.TinyAsrEnglish
 
-    /** Whether the Slovak model is installed; the SK | EN button is only offered then. */
-    fun slovakModelInstalled(): Boolean = runCatching {
-        modelLifecycle.readiness(RecognitionModelSelection(runtimeId = LanguageRouting.SLOVAK_RUNTIME))?.isReady == true
-    }.getOrDefault(false)
+    /** The SK | EN position before the first tap: the language of the selected model. */
+    suspend fun defaultLanguageTag(): String =
+        if (context.savedRecognitionModelSelection().runtimeId == TinyAsrModels.SLOVAK_RUNTIME) DictationLanguage.Slovak.tag
+        else DICTATION_LANGUAGE.default
+
+    /** Whether both languages have a model; the SK | EN button is only offered then. */
+    suspend fun languageRoutingPossible(): Boolean =
+        LanguageRouting.isAvailable(context.savedRecognitionModelSelection().runtimeId, modelLifecycle.installedRoutes())
 
     /** Whether [language] can be dictated without a download, before [create] has read the settings. */
-    suspend fun canDictate(language: DictationLanguage): Boolean =
-        if (language == DictationLanguage.Slovak) slovakModelInstalled()
-        else isInstalled(context.savedRecognitionModelSelection())
+    suspend fun canDictate(language: DictationLanguage): Boolean {
+        val saved = context.savedRecognitionModelSelection()
+        val installed = modelLifecycle.installedRoutes()
+        if (language == DictationLanguage.Slovak) return LanguageRouting.slovakRuntime(saved.runtimeId, installed) != null
+        // Routed only to installed models.
+        return LanguageRouting.routeRuntime(saved.runtimeId, true, language, installed) != saved.runtimeId || isInstalled(saved)
+    }
 
     protected open fun routedModelChanged(modelName: String?) {}
 
@@ -1011,8 +1041,9 @@ abstract class RecordingSession {
         createJob = lifecycleScope.launch {
             val base = liveBenchmarkSession?.selection ?: context.savedRecognitionModelSelection()
             baseSelection = base
+            installedRoutes = modelLifecycle.installedRoutes()
             routingAvailable = liveBenchmarkSession == null &&
-                context.getSetting(ROUTE_BY_LANGUAGE) && slovakModelInstalled()
+                context.getSetting(ROUTE_BY_LANGUAGE) && LanguageRouting.isAvailable(base.runtimeId, installedRoutes)
             whisperCaption = if (base.runtimeId.toSpeechBackendType() == SpeechBackendType.WhisperGGML) {
                 context.selectedWhisperModelsForCurrentSettings(forcedLanguage).joinToString(" / ") {
                     it.name.substringBefore(" (")
@@ -1040,6 +1071,7 @@ abstract class RecordingSession {
             // Read next to the start: another app answers, and recording must not wait for it.
             if (liveBenchmarkSession == null && !privateTarget) launch {
                 sharedWords = SharedDictionary.forDictation(context)
+                updateContextPhrases(backend)
                 sharedWordsLoaded()
             }
             val readiness = modelLifecycle.readiness(selection)

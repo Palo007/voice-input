@@ -43,6 +43,7 @@ class ModelPresentationTest {
             setOf("nemotron", "nemotron-multilingual"),
             families.getValue("Nemotron").map { it.id }.toSet()
         )
+        assertEquals(listOf("tinyasr-sk", "tinyasr-en"), families.getValue("TinyASR").map { it.id })
         assertEquals(listOf("orukeet"), families.getValue("Orukeet").map { it.id })
     }
 
@@ -59,7 +60,7 @@ class ModelPresentationTest {
             "Transcription", "Languages", "Language selection", "Download size", "Model size",
             "Status", "Performance class", "Source", "License/attribution", "Version", "Model files"
         )
-        assertEquals(22, presentations.size)
+        assertEquals(24, presentations.size)
         assertEquals(presentations.size, presentations.map { it.description }.distinct().size)
         presentations.forEach { presentation ->
             assertEquals(presentation.title, labels, presentation.fields.map { it.first }.take(labels.size))
@@ -93,7 +94,8 @@ class ModelPresentationTest {
                 ?: (ENGLISH_MODELS + MULTILINGUAL_MODELS).minOf { it.sizeBytes } }
             assertEquals(sizes.sorted(), sizes)
         }
-        assertEquals("asr4all", cards.first().id)
+        // By size, not by default: the included ASR4ALL family comes after the smaller TinyASR downloads.
+        assertEquals(listOf("tinyasr-sk", "tinyasr-en", "asr4all"), cards.take(3).map { it.id })
         assertEquals(
             listOf("Low latency", "Balanced", "Accuracy"),
             cards.single { it.id == "nemotron" }.models.map { it.displayName }

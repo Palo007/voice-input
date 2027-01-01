@@ -12,6 +12,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import org.futo.voiceinput.tinyasr.TinyAsrModels
 import java.io.RandomAccessFile
 
 class RecognitionModelCatalogTest {
@@ -22,12 +23,12 @@ class RecognitionModelCatalogTest {
     fun catalogHasCompleteImmutableManifests() {
         val models = RecognitionModelCatalog.models
 
-        assertEquals(13, RecognitionModelCatalog.cards.size)
+        assertEquals(15, RecognitionModelCatalog.cards.size)
         assertTrue(models.isNotEmpty())
         models.forEach { model ->
             assertTrue(model.version.isNotBlank())
             assertTrue(model.artifacts.isNotEmpty())
-            assertEquals(model.archive?.sizeBytes ?: model.artifacts.sumOf { it.sizeBytes }, model.transferBytes)
+            assertEquals(model.archive?.sizeBytes ?: model.artifacts.sumOf { it.packed?.sizeBytes ?: it.sizeBytes }, model.transferBytes)
             model.artifacts.forEach { artifact ->
                 assertTrue(artifact.url.startsWith("https://"))
                 assertFalse(artifact.url.contains("/main/"))
@@ -270,6 +271,8 @@ class RecognitionModelCatalogTest {
         val single = listOf(
             "phonon-2" to RecognitionModelCatalog.phonon,
             "whistle" to RecognitionModelCatalog.whistle,
+            "tinyasr-sk" to TinyAsrModels.slovak,
+            "tinyasr-en" to TinyAsrModels.english,
             "parakeet-redux" to RecognitionModelCatalog.parakeetRedux,
             "parakeet-ultra" to ParakeetUltraModel.recognitionModel,
             "parakeet-sk" to ParakeetSlovakModel.recognitionModel,
@@ -291,7 +294,7 @@ class RecognitionModelCatalogTest {
                 TranscriptionBehavior.FINAL_ONLY)
         )
         assertEquals(
-            listOf("phonon-2", "whistle", "asr4all", "parakeet-redux", "nemotron", "nemotron-multilingual", "parakeet",
+            listOf("phonon-2", "whistle", "asr4all", "tinyasr-sk", "tinyasr-en", "parakeet-redux", "nemotron", "nemotron-multilingual", "parakeet",
                 "parakeet-ultra", "parakeet-sk", "orukeet", "parakeet-unified", "cohere", "whisper"),
             RecognitionModelCatalog.cards.map { it.id }
         )
@@ -302,12 +305,22 @@ class RecognitionModelCatalogTest {
     }
 
     @Test
+    fun packedModelsNeedSpaceForTheDownloadAndTheUnpackedFile() {
+        val model = TinyAsrModels.slovak
+        assertEquals(33_750_624L, model.transferBytes)
+        assertEquals(33_750_624L + 41_901_226L, model.requiredFreeSpaceBytes)
+        TinyAsrModels.models.forEach { tiny ->
+            assertTrue(tiny.artifacts.all { ".gz?" in it.url && it.packed != null && tiny.version in it.url })
+        }
+    }
+
+    @Test
     fun engineFactsMatchTheFormerIdLists() {
         RecognitionModelCatalog.models.forEach { model ->
             assertEquals(model.id, model.runtimeId in setOf(
                 "parakeet", "orukeet", "parakeet_ultra", "parakeet_sk", "parakeet_redux", "whistle"
             ), model.detectsLanguage)
-            assertEquals(model.id, model.runtimeId in setOf("asr4all", "nemotron", "parakeet_unified"),
+            assertEquals(model.id, model.runtimeId in setOf("asr4all", "nemotron", "parakeet_unified", "tinyasr_sk", "tinyasr_en"),
                 model.transcription != TranscriptionBehavior.FINAL_ONLY)
             assertEquals(model.id, when (model.runtimeId) {
                 "nemotron" -> if (model.variantId == "multilingual")
@@ -319,6 +332,7 @@ class RecognitionModelCatalogTest {
                 "parakeet_sk" -> "https://huggingface.co/kinit/parakeet-tdt-0.6b-v3-sk"
                 "parakeet_redux" -> "https://huggingface.co/moondream/parakeet-redux"
                 "phonon" -> "https://www.fermionresearch.com/models/phonon-2/"
+                "tinyasr_sk", "tinyasr_en" -> "https://huggingface.co/TelegramMessenger/TinyASR"
                 "whistle" -> "https://huggingface.co/Cactus-Compute/whistle"
                 "parakeet_unified" ->
                     "https://huggingface.co/csukuangfj2/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-streaming-560ms"

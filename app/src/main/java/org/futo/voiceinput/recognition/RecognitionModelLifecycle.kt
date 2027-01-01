@@ -66,6 +66,11 @@ class RecognitionModelLifecycle(
     private val models: List<RecognitionModel> = RecognitionModelCatalog.models,
     private val isBundled: (RecognitionModel) -> Boolean = { false }
 ) {
+    /** The installed ones of [LanguageRouting.ROUTED_RUNTIMES]. */
+    fun installedRoutes(): Set<String> = LanguageRouting.ROUTED_RUNTIMES.filter { runtime ->
+        runCatching { readiness(RecognitionModelSelection(runtimeId = runtime))?.isReady == true }.getOrDefault(false)
+    }.toSet()
+
     fun readiness(selection: RecognitionModelSelection): RecognitionModelReadiness? {
         val variantId = if (selection.runtimeId == "asr4all") Asr4allModels.selected(selection.variantId ?: "m").variantId
             else selection.variantId

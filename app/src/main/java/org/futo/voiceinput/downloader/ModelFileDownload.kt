@@ -14,6 +14,7 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import org.futo.voiceinput.sha256
 import java.util.concurrent.atomic.AtomicLong
+import java.util.zip.GZIPInputStream
 import kotlin.coroutines.coroutineContext
 
 // ponytail: serialize installations; use per-target locks if concurrent model installs are needed.
@@ -164,6 +165,29 @@ internal suspend fun downloadModelFile(
     if (!file.renameTo(target)) throw IOException("Failed to install downloaded file")
     checkpoints.forEach { it.delete() }
     identity.delete()
+}
+
+internal fun packedFile(target: File) = File(target.path + ".gz")
+
+/** Turns a checked gzip download into [target], which appears only complete and checked. */
+internal suspend fun unpackModelFile(packed: File, target: File, size: Long, hash: String): Unit = modelDownloadMutex.withLock {
+    val unpacked = File(target.path + ".unpacking")
+    try {
+        GZIPInputStream(packed.inputStream()).use { input ->
+            unpacked.outputStream().use { output ->
+                input.copyTo(output, 128 * 1024)
+                output.fd.sync()
+            }
+        }
+        coroutineContext.ensureActive()
+        val valid = validModelFile(unpacked, size, hash)
+        // Removed before the target exists, so that it is never installed together with the model.
+        if (!packed.delete()) throw IOException("Cannot remove the packed download")
+        if (!valid) throw DownloadRejected("Unpacked file failed size or checksum validation")
+        if (!unpacked.renameTo(target)) throw IOException("Failed to install downloaded file")
+    } finally {
+        unpacked.delete()
+    }
 }
 
 // Used by archives and servers without multipart range support. The file length is

@@ -575,6 +575,8 @@ abstract class RecognizerView {
 
     /** The target field is private (password or no personalized learning); see RecordingSession.privateTarget. */
     protected open val privateTarget: Boolean get() = false
+    /** Words the calling app expects to hear. */
+    protected open val callerPhrases: List<String> get() = emptyList()
     /** Language for voice-command phrases: the SK | EN or forced language, else the reported one. */
     protected val commandLanguage: String? get() = recognizer.dictationLanguageTag ?: detectedLanguage
     /** True when this host has a target field for the editing buttons (the IME). */
@@ -707,10 +709,10 @@ abstract class RecognizerView {
         val probe = probeKeyboardLanguage()
         KeyboardLanguageProbe.report(probe)
         val visible = liveBenchmarkSession == null &&
-            context.getSetting(ROUTE_BY_LANGUAGE) && recognizer.slovakModelInstalled()
+            context.getSetting(ROUTE_BY_LANGUAGE) && recognizer.languageRoutingPossible()
         val language = if (visible) probe?.resolvedLanguage()
             ?: guessLanguageFromText()
-            ?: DictationLanguage.fromSetting(context.getSetting(DICTATION_LANGUAGE)) else null
+            ?: DictationLanguage.fromSetting(context.getSetting(DICTATION_LANGUAGE.key, recognizer.defaultLanguageTag())) else null
         dictationLanguage = language
         recognizer.setDictationLanguage(language)
     }
@@ -1050,6 +1052,7 @@ abstract class RecognizerView {
 
         recognizer.dictationEditingHost = supportsDictationEditing
         recognizer.privateTarget = privateTarget
+        recognizer.callerPhrases = callerPhrases
         initJob?.cancel()
         initJob = lifecycleScope.launch {
             recognizer.liveBenchmarkSession = liveBenchmarkSession

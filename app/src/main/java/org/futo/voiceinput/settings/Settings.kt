@@ -149,6 +149,8 @@ enum class SpeechBackendType(val id: String) {
     Nemotron("nemotron"),
     Cohere("cohere"),
     Asr4all("asr4all"),
+    TinyAsrSlovak("tinyasr_sk"),
+    TinyAsrEnglish("tinyasr_en"),
     WhisperGGML("whisper_ggml")
 }
 

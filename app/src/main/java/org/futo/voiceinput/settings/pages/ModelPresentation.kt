@@ -33,6 +33,7 @@ fun modelFamiliesForDisplay(): Map<String, List<RecognitionModelCard>> =
         when (card.runtimeId) {
             "parakeet", "parakeet_unified", "parakeet_redux", "parakeet_ultra", "parakeet_sk" -> "Parakeet"
             "nemotron" -> "Nemotron"
+            "tinyasr_sk", "tinyasr_en" -> "TinyASR"
             else -> card.displayName
         }
     }
@@ -123,6 +124,9 @@ fun presentRecognitionModel(
         ) else if (model.runtimeId == "whistle") listOf(
             "Runtime" to "Cactus Needle, ARM64 CPU, two threads; model memory released after each recording",
             "Release status" to "Experimental; Android speed, memory use and accuracy have not been verified"
+        ) else if (model.runtimeId == "tinyasr_sk" || model.runtimeId == "tinyasr_en") listOf(
+            "Runtime" to "TinyASR, ARM64 CPU, two threads; model memory released after each recording",
+            "Names" to "Looks out for the words in your personal dictionary, and in the shared keyboard dictionary when it is on"
         ) else if (model.runtimeId == "phonon") listOf(
             "Runtime" to "phonon-2-c, ARM64 CPU, four threads; dot-product acceleration when supported",
             "Release status" to "Experimental; Android speed and accuracy have not been verified"

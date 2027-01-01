@@ -20,12 +20,23 @@ enum class PerformanceClass(val label: String) {
     DEMANDING("Demanding")
 }
 
+/** The gzip file an artifact is downloaded as. It is unpacked before the model is checked and installed. */
+data class PackedDownload(val sizeBytes: Long, val sha256: String) {
+    init {
+        require(sizeBytes > 0L)
+        require(sha256.matches(Regex("[0-9a-f]{64}")))
+    }
+}
+
 data class RecognitionModelArtifact(
     val name: String,
     val url: String,
     val sizeBytes: Long,
-    val sha256: String
+    val sha256: String,
+    val packed: PackedDownload? = null
 ) {
+    val transferBytes get() = packed?.sizeBytes ?: sizeBytes
+
     init {
         require(name.isNotBlank() && name != "." && name != ".." && !name.contains('/') && !name.contains('\\'))
         require(url.startsWith("https://"))
@@ -69,8 +80,8 @@ data class RecognitionModel(
         require((archive == null) == (archiveRoot == null))
     }
 
-    val transferBytes = archive?.sizeBytes ?: artifacts.sumOf { it.sizeBytes }
-    val requiredFreeSpaceBytes = artifacts.sumOf { it.sizeBytes } + (archive?.sizeBytes ?: 0L)
+    val transferBytes = archive?.sizeBytes ?: artifacts.sumOf { it.transferBytes }
+    val requiredFreeSpaceBytes = artifacts.sumOf { it.sizeBytes + (it.packed?.sizeBytes ?: 0L) } + (archive?.sizeBytes ?: 0L)
 }
 
 data class RecognitionModelCard(
@@ -205,6 +216,8 @@ object RecognitionModelCatalog {
             transcription = TranscriptionBehavior.LIVE,
             models = org.futo.voiceinput.asr4all.Asr4allModels.models
         ),
+        card(org.futo.voiceinput.tinyasr.TinyAsrModels.slovak, "tinyasr-sk"),
+        card(org.futo.voiceinput.tinyasr.TinyAsrModels.english, "tinyasr-en"),
         card(parakeetRedux, "parakeet-redux"),
         RecognitionModelCard(
             id = "nemotron",

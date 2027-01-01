@@ -169,6 +169,11 @@ Rounds: one review, one compile, one build, one device test per phase.
 
 ## 8. Progress
 
+- 2027-01-01, CET: phases 1 and 2 written, reviewed once (4 findings, all fixed) and built (dev release). Unit tests pass
+  except `ComparisonResultsTest` (needs Java 21, known on this phone). The packaged library was run on the phone outside the
+  app: live, whole recording, missing file, close while recording. Lint and the debug instrumentation tests were not run.
+- Next: the user's device checklist (section 5), then phase 3.
+
 ### Phase 0 results (2027-01-01, user's phone 2511FPC34G): GO
 
 Public FLEURS test clips, not the user's own speech (the installed app is a release build, so its recordings are not readable).
@@ -196,5 +201,8 @@ Same 30 clips per language for the comparison; Parakeet input level-boosted like
 | 3.0 | 34/36 | 81/81 | 2 / 10 |
 
   40 names nobody says, score 2.0: none inserted. **Use 1.3.**
+- Live `low_cpu` with names at 1.3 (60 clips per language): Slovak WER 6.0 to 5.3 %, names 22 to 28 of 36; English WER
+  6.9 to 6.4 %, names 71 to 77 of 81; no added false insertions. Stop-to-text median 0.3 s (sk), 0.1 s (en), longest 1.0 s.
+  A compile ran on the phone at the same time, so these times are upper limits.
 - The library builds in about 1 minute and has no dependencies, network access or process launches.
 - Bench source: `tools/tinyasr-bench`. Lab folder on the phone: `/root/tinyasr-lab` (source, models, clips).

@@ -13,32 +13,65 @@ import org.junit.Test
 
 class LanguageRoutingTest {
     private val selected = "parakeet_ultra"
+    private val all = LanguageRouting.ROUTED_RUNTIMES.toSet()
+
+    private fun route(selected: String, language: DictationLanguage, vararg installed: String) =
+        LanguageRouting.routeRuntime(selected, true, language, installed.toSet())
+
+    @Test
+    fun slovakStaysInTheFamilyOfTheSelectedModelWhenItCan() {
+        val slovak = DictationLanguage.Slovak
+        assertEquals("tinyasr_sk", route("tinyasr_en", slovak, "parakeet_sk", "tinyasr_sk", "tinyasr_en"))
+        assertEquals("parakeet_sk", route("tinyasr_en", slovak, "parakeet_sk", "tinyasr_en"))
+        assertEquals("tinyasr_sk", route("asr4all", slovak, "tinyasr_sk"))
+        assertEquals("asr4all", route("asr4all", slovak, "tinyasr_en"))
+    }
+
+    @Test
+    fun englishLeavesTinyAsrSlovakForItsEnglishModel() {
+        val english = DictationLanguage.English
+        assertEquals("tinyasr_en", route("tinyasr_sk", english, "tinyasr_sk", "tinyasr_en"))
+        assertEquals("tinyasr_sk", route("tinyasr_sk", english, "tinyasr_sk"))
+        assertEquals("parakeet_ultra", route("parakeet_ultra", english, "tinyasr_sk", "tinyasr_en"))
+    }
+
+    @Test
+    fun routingNeedsAModelForBothLanguages() {
+        fun available(selected: String, vararg installed: String) = LanguageRouting.isAvailable(selected, installed.toSet())
+        assertFalse(available("asr4all"))
+        assertFalse(available("asr4all", "tinyasr_en"))
+        assertTrue(available("asr4all", "parakeet_sk"))
+        assertTrue(available("asr4all", "tinyasr_sk"))
+        assertFalse(available("tinyasr_en", "tinyasr_en"))
+        assertFalse(available("tinyasr_sk", "tinyasr_sk", "parakeet_sk"))
+        assertTrue(available("tinyasr_sk", "tinyasr_sk", "tinyasr_en"))
+    }
 
     @Test
     fun inactiveRoutingKeepsSelectedModel() {
         DictationLanguage.values().forEach {
-            assertEquals(selected, LanguageRouting.routeRuntime(selected, active = false, it))
+            assertEquals(selected, LanguageRouting.routeRuntime(selected, active = false, it, all))
         }
         assertNull(LanguageRouting.cleanupLanguage(active = false, DictationLanguage.Slovak))
     }
 
     @Test
     fun slovakRoutesToSlovakModel() {
-        assertEquals("parakeet_sk", LanguageRouting.routeRuntime(selected, true, DictationLanguage.Slovak))
-        assertEquals("parakeet_sk", LanguageRouting.routeRuntime("asr4all", true, DictationLanguage.Slovak))
-        assertEquals(SpeechBackendType.ParakeetSlovak, LanguageRouting.SLOVAK_RUNTIME.toSpeechBackendType())
+        assertEquals("parakeet_sk", LanguageRouting.routeRuntime(selected, true, DictationLanguage.Slovak, all))
+        assertEquals("parakeet_sk", LanguageRouting.routeRuntime("asr4all", true, DictationLanguage.Slovak, all))
+        LanguageRouting.ROUTED_RUNTIMES.forEach { assertEquals(it, it.toSpeechBackendType().id) }
     }
 
     @Test
     fun englishRoutesToSelectedModel() {
-        assertEquals(selected, LanguageRouting.routeRuntime(selected, true, DictationLanguage.English))
-        assertEquals("whisper_ggml", LanguageRouting.routeRuntime("whisper_ggml", true, DictationLanguage.English))
+        assertEquals(selected, LanguageRouting.routeRuntime(selected, true, DictationLanguage.English, all))
+        assertEquals("whisper_ggml", LanguageRouting.routeRuntime("whisper_ggml", true, DictationLanguage.English, all))
     }
 
     @Test
     fun noOrOtherLanguageKeepsSelectedModel() {
-        assertEquals(selected, LanguageRouting.routeRuntime(selected, true, null))
-        assertEquals(selected, LanguageRouting.routeRuntime(selected, true, LanguageRouting.parseLanguage("cs")))
+        assertEquals(selected, LanguageRouting.routeRuntime(selected, true, null, all))
+        assertEquals(selected, LanguageRouting.routeRuntime(selected, true, LanguageRouting.parseLanguage("cs"), all))
     }
 
     @Test
