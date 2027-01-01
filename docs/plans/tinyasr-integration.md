@@ -1,6 +1,6 @@
 # TinyASR as a selectable model: plan
 
-Written 2027-01-01 (CET). Status: **approved, phase 0 running**.
+Written 2027-01-01 (CET). Status: **approved, phase 0 passed, phases 1 and 2 in progress** (branch `tinyasr`).
 
 Sources: [GitHub](https://github.com/dkaraush/tinyasr) read at commit `caecfc07cc1ebc5cc13337642ae7641c56455a6d`,
 [Hugging Face](https://huggingface.co/TelegramMessenger/TinyASR) at revision `e536ec4abc61625b162a37275b9bdb6b23c1cc5d`.
@@ -169,4 +169,32 @@ Rounds: one review, one compile, one build, one device test per phase.
 
 ## 8. Progress
 
-- Phase 0 started 2027-01-01.
+### Phase 0 results (2027-01-01, user's phone 2511FPC34G): GO
+
+Public FLEURS test clips, not the user's own speech (the installed app is a release build, so its recordings are not readable).
+Same 30 clips per language for the comparison; Parakeet input level-boosted like the app does.
+
+| | TinyASR | Parakeet |
+|---|---|---|
+| Slovak WER (592 words) | **5.1 %** | 9.0 % (Parakeet Slovak) |
+| English WER (620 words) | 6.3 % | **4.7 %** (Parakeet Ultra) |
+| Speed, whole recording | 24x (sk), 39x (en) real time, 2 threads | 14-15x, 4 threads |
+| Peak memory / load time | 110-131 MB / 0.28 s | not measured |
+
+- 60 clips: Slovak 5.3 %, English 6.3 %. Parakeet drops quiet clips without the level boost; TinyASR did not.
+- Threads (file pass, sk): 1 = 13x, 2 = 23x, 3 = 26x, 4 = 30x. Use 2.
+- Live, normal: uses about half of real time, Slovak 5.6 % on 30 clips. Live with `low_cpu`: about 20 % of real time
+  (11.2 s work for 50 s speech), stop-to-text 0.1 to 0.5 s. First text after about 2 s. Use `low_cpu`, pinned to cores 4-7.
+  The little cores are too slow (2x).
+- Names (60 clips per language, names as written in the text; Slovak inflection of dictionary words not tested):
+
+| Score | Slovak names right | English names right | Wrongly inserted (sk / en) |
+|---|---|---|---|
+| off | 22/36 | 72/81 | 0 / 1 |
+| **1.3** | 29/36 | 78/81 | 0 / 1 |
+| 2.0 | 32/36 | 80/81 | 0 / 3 |
+| 3.0 | 34/36 | 81/81 | 2 / 10 |
+
+  40 names nobody says, score 2.0: none inserted. **Use 1.3.**
+- The library builds in about 1 minute and has no dependencies, network access or process launches.
+- Bench source: `tools/tinyasr-bench`. Lab folder on the phone: `/root/tinyasr-lab` (source, models, clips).
