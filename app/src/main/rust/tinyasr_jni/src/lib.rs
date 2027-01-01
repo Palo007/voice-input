@@ -16,9 +16,9 @@ use tinyasr::{Event, Models, Options, Session, Transcription, Word, DEFAULT_BEAM
 const PHRASE_SCORE: f32 = 1.3;
 const THREADS: usize = 2;
 /// The whole-recording text replaces the live text only if it has at least this share of its words, and at most this
-/// many fewer: it can skip quiet speech and speech in another language. In tests they differed by one word at most.
+/// many fewer: it can skip quiet speech and speech in another language. See docs/testing/tinyasr-findings.md.
 const MIN_WORDS: f32 = 0.9;
-const MAX_FEWER_WORDS: f32 = 3.0;
+const MAX_FEWER_WORDS: f32 = 1.0;
 
 enum Command {
     Start,
